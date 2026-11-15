@@ -346,3 +346,21 @@ model RateWatch {
   @@index([userId])
   @@index([enabled])
 }
+
+model CardRateSnapshot {
+  id                String   @id @default("priorbank-card")
+  usdBuy            Float?
+  usdSell           Float?
+  eurBuy            Float?
+  eurSell           Float?
+  date              String?
+  time              String?
+  prevUsdBuy        Float?
+  prevUsdSell       Float?
+  prevEurBuy        Float?
+  prevEurSell       Float?
+  prevDate          String?
+  prevTime          String?
+  notifiedSnapshot  String?
+  updatedAt         DateTime @updatedAt
+}

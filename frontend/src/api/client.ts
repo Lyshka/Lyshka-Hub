@@ -103,6 +103,12 @@ export type RatesQuote = {
   sell: number;
   date: string | null;
   time: string | null;
+  previousBuy: number | null;
+  previousSell: number | null;
+  previousDate: string | null;
+  previousTime: string | null;
+  buyDelta: number | null;
+  sellDelta: number | null;
 };
 
 export type RatesWatch = {

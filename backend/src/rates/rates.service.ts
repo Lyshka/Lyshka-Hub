@@ -33,11 +33,17 @@ const WATCH_META: Record<
   eur_sell: { currency: 'EUR', side: 'sell', title: 'EUR продажа' },
 };
 
+type RateState = {
+  current: CardRates;
+  previous: CardRates | null;
+  changed: boolean;
+};
+
 @Injectable()
 export class RatesService {
   private cachedRates: CardRates | null = null;
   private cachedAt = 0;
-  private lastDigestSnapshot: string | null = null;
+  private cachedPrevious: CardRates | null = null;
   private readonly activeKeys = new Set<RateWatchKey>();
   private readonly lastAlertSentAt = new Map<string, number>();
 
@@ -48,16 +54,16 @@ export class RatesService {
   ) {}
 
   async overview(userId: number) {
-    const [rates, watches] = await Promise.all([
-      this.getCardRates(),
+    const [state, watches] = await Promise.all([
+      this.getRateState(),
       this.ensureWatches(userId),
     ]);
 
     return {
-      rates: this.serializeRates(rates),
+      rates: this.serializeRates(state?.current ?? null, state?.previous ?? null),
       watches: watches
         .filter((watch) => this.isAlertKey(watch.key))
-        .map((watch) => this.serializeWatch(watch, rates)),
+        .map((watch) => this.serializeWatch(watch, state?.current ?? null)),
       commissionRate: COMMISSION_RATE,
     };
   }
@@ -84,10 +90,10 @@ export class RatesService {
       },
     });
 
-    const rates = await this.getCardRates();
+    const state = await this.getRateState();
     return {
-      rates: this.serializeRates(rates),
-      watch: this.serializeWatch(updated, rates),
+      rates: this.serializeRates(state?.current ?? null, state?.previous ?? null),
+      watch: this.serializeWatch(updated, state?.current ?? null),
     };
   }
 
@@ -143,17 +149,20 @@ export class RatesService {
 
   @Cron('0 * * * *', { timeZone: TIME_ZONE })
   async sendHourlyDigest() {
-    const rates = await this.getCardRates(true);
-    if (!rates?.usd && !rates?.eur) {
+    const state = await this.getRateState(true);
+    if (!state?.current.usd && !state?.current.eur) {
       return;
     }
 
-    const snapshot = this.buildRatesSnapshot(rates);
-    if (snapshot === this.lastDigestSnapshot) {
+    const snapshot = this.buildRatesSnapshot(state.current);
+    const row = await this.prisma.cardRateSnapshot.findUnique({
+      where: { id: 'priorbank-card' },
+    });
+    if (row?.notifiedSnapshot === snapshot) {
       return;
     }
 
-    const text = this.buildDigestMessage(rates);
+    const text = this.buildDigestMessage(state.current, state.previous);
     const subscribers = await this.appsService.listSubscriberIds('rates');
 
     let sent = false;
@@ -167,7 +176,10 @@ export class RatesService {
     }
 
     if (sent || subscribers.length === 0) {
-      this.lastDigestSnapshot = snapshot;
+      await this.prisma.cardRateSnapshot.update({
+        where: { id: 'priorbank-card' },
+        data: { notifiedSnapshot: snapshot, updatedAt: new Date() },
+      });
     }
   }
 
@@ -359,16 +371,153 @@ export class RatesService {
   }
 
   private async getCardRates(force = false): Promise<CardRates | null> {
-    if (!force && this.cachedRates && Date.now() - this.cachedAt < 60_000) {
-      return this.cachedRates;
+    const state = await this.getRateState(force);
+    return state?.current ?? null;
+  }
+
+  private async getRateState(force = false): Promise<RateState | null> {
+    if (
+      !force &&
+      this.cachedRates &&
+      Date.now() - this.cachedAt < 60_000
+    ) {
+      return {
+        current: this.cachedRates,
+        previous: this.cachedPrevious,
+        changed: false,
+      };
     }
 
     const rates = await fetchPriorbankCardRates();
-    if (rates) {
-      this.cachedRates = rates;
-      this.cachedAt = Date.now();
+    if (!rates) {
+      if (!this.cachedRates) {
+        return null;
+      }
+      return {
+        current: this.cachedRates,
+        previous: this.cachedPrevious,
+        changed: false,
+      };
     }
-    return rates ?? this.cachedRates;
+
+    const state = await this.persistRateState(rates);
+    this.cachedRates = state.current;
+    this.cachedPrevious = state.previous;
+    this.cachedAt = Date.now();
+    return state;
+  }
+
+  private async persistRateState(rates: CardRates): Promise<RateState> {
+    const id = 'priorbank-card';
+    const existing = await this.prisma.cardRateSnapshot.findUnique({
+      where: { id },
+    });
+
+    const current = this.quotePairFromRow(existing, false);
+    const previousStored = this.quotePairFromRow(existing, true);
+    const changed = !existing || this.buildRatesSnapshot(current) !== this.buildRatesSnapshot(rates);
+
+    if (!existing) {
+      await this.prisma.cardRateSnapshot.create({
+        data: {
+          id,
+          ...this.flattenCurrent(rates),
+          updatedAt: new Date(),
+        },
+      });
+      return { current: rates, previous: null, changed: true };
+    }
+
+    if (!changed) {
+      return {
+        current: rates,
+        previous: previousStored,
+        changed: false,
+      };
+    }
+
+    await this.prisma.cardRateSnapshot.update({
+      where: { id },
+      data: {
+        prevUsdBuy: existing.usdBuy,
+        prevUsdSell: existing.usdSell,
+        prevEurBuy: existing.eurBuy,
+        prevEurSell: existing.eurSell,
+        prevDate: existing.date,
+        prevTime: existing.time,
+        ...this.flattenCurrent(rates),
+        updatedAt: new Date(),
+      },
+    });
+
+    return {
+      current: rates,
+      previous: current.usd || current.eur ? current : previousStored,
+      changed: true,
+    };
+  }
+
+  private flattenCurrent(rates: CardRates) {
+    const stamp = rates.usd ?? rates.eur;
+    return {
+      usdBuy: rates.usd?.buy ?? null,
+      usdSell: rates.usd?.sell ?? null,
+      eurBuy: rates.eur?.buy ?? null,
+      eurSell: rates.eur?.sell ?? null,
+      date: stamp?.date ?? null,
+      time: stamp?.time ?? null,
+    };
+  }
+
+  private quotePairFromRow(
+    row: {
+      usdBuy: number | null;
+      usdSell: number | null;
+      eurBuy: number | null;
+      eurSell: number | null;
+      date: string | null;
+      time: string | null;
+      prevUsdBuy: number | null;
+      prevUsdSell: number | null;
+      prevEurBuy: number | null;
+      prevEurSell: number | null;
+      prevDate: string | null;
+      prevTime: string | null;
+    } | null,
+    previous: boolean,
+  ): CardRates {
+    if (!row) {
+      return { usd: null, eur: null };
+    }
+
+    if (previous) {
+      return {
+        usd: this.makeQuote(row.prevUsdBuy, row.prevUsdSell, row.prevDate, row.prevTime),
+        eur: this.makeQuote(row.prevEurBuy, row.prevEurSell, row.prevDate, row.prevTime),
+      };
+    }
+
+    return {
+      usd: this.makeQuote(row.usdBuy, row.usdSell, row.date, row.time),
+      eur: this.makeQuote(row.eurBuy, row.eurSell, row.date, row.time),
+    };
+  }
+
+  private makeQuote(
+    buy: number | null,
+    sell: number | null,
+    date: string | null,
+    time: string | null,
+  ): CardQuote | null {
+    if (buy == null || sell == null) {
+      return null;
+    }
+    return {
+      buy,
+      sell,
+      date: date ?? undefined,
+      time: time ?? undefined,
+    };
   }
 
   private buildRatesSnapshot(rates: CardRates): string {
@@ -378,23 +527,26 @@ export class RatesService {
     ].join('|');
   }
 
-  private buildDigestMessage(rates: CardRates): string {
+  private buildDigestMessage(
+    rates: CardRates,
+    previous: CardRates | null,
+  ): string {
     const lines = ['Приорбанк — курсы по карте'];
 
     if (rates.usd) {
       lines.push(
         '',
         'USD:',
-        `Покупка: ${this.formatRate(rates.usd.buy)} BYN`,
-        `Продажа: ${this.formatRate(rates.usd.sell)} BYN`,
+        this.formatDigestLine('Покупка', rates.usd.buy, previous?.usd?.buy),
+        this.formatDigestLine('Продажа', rates.usd.sell, previous?.usd?.sell),
       );
     }
     if (rates.eur) {
       lines.push(
         '',
         'EUR:',
-        `Покупка: ${this.formatRate(rates.eur.buy)} BYN`,
-        `Продажа: ${this.formatRate(rates.eur.sell)} BYN`,
+        this.formatDigestLine('Покупка', rates.eur.buy, previous?.eur?.buy),
+        this.formatDigestLine('Продажа', rates.eur.sell, previous?.eur?.sell),
       );
     }
 
@@ -409,19 +561,50 @@ export class RatesService {
     return lines.join('\n');
   }
 
-  private serializeRates(rates: CardRates | null) {
+  private formatDigestLine(
+    label: string,
+    value: number,
+    previous: number | null | undefined,
+  ): string {
+    if (previous == null || previous === value) {
+      return `${label}: ${this.formatRate(value)} BYN`;
+    }
+
+    const delta = value - previous;
+    const sign = delta > 0 ? '+' : '';
+    const quality = delta > 0 ? 'хуже' : 'лучше';
+    const arrow = delta > 0 ? '↑' : '↓';
+    return `${label}: ${this.formatRate(value)} BYN (было ${this.formatRate(previous)}, ${arrow} ${sign}${this.formatRate(delta)} ${quality})`;
+  }
+
+  private serializeRates(
+    rates: CardRates | null,
+    previous: CardRates | null,
+  ) {
     return {
-      usd: rates?.usd ? this.serializeQuote(rates.usd) : null,
-      eur: rates?.eur ? this.serializeQuote(rates.eur) : null,
+      usd: rates?.usd
+        ? this.serializeQuote(rates.usd, previous?.usd ?? null)
+        : null,
+      eur: rates?.eur
+        ? this.serializeQuote(rates.eur, previous?.eur ?? null)
+        : null,
     };
   }
 
-  private serializeQuote(quote: CardQuote) {
+  private serializeQuote(quote: CardQuote, previous: CardQuote | null) {
     return {
       buy: quote.buy,
       sell: quote.sell,
       date: quote.date ?? null,
       time: quote.time ?? null,
+      previousBuy: previous?.buy ?? null,
+      previousSell: previous?.sell ?? null,
+      previousDate: previous?.date ?? null,
+      previousTime: previous?.time ?? null,
+      buyDelta:
+        previous?.buy != null ? quote.buy - previous.buy : null,
+      sellDelta:
+        previous?.sell != null ? quote.sell - previous.sell : null,
     };
   }
 

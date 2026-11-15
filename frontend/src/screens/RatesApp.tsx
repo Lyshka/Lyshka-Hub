@@ -28,6 +28,16 @@ function formatMoney(value: number | null | undefined, digits = 2) {
   return value.toFixed(digits);
 }
 
+function formatDelta(delta: number | null | undefined) {
+  if (delta == null || !Number.isFinite(delta) || delta === 0) {
+    return null;
+  }
+  const sign = delta > 0 ? '+' : '';
+  const quality = delta > 0 ? 'хуже' : 'лучше';
+  const arrow = delta > 0 ? '↑' : '↓';
+  return `${arrow} ${sign}${formatRate(delta)} ${quality}`;
+}
+
 export function RatesApp({ onBack }: RatesAppProps) {
   const { initData, haptic } = useTelegram();
   const [tab, setTab] = useState<Tab>('rates');
@@ -244,28 +254,46 @@ export function RatesApp({ onBack }: RatesAppProps) {
                     </span>
                   </div>
                   <div className="grid grid-cols-2 gap-3">
-                    <div>
-                      <div
-                        className="text-xs uppercase tracking-wide"
-                        style={{ color: 'var(--tg-hint)' }}
-                      >
-                        Покупка
-                      </div>
-                      <div className="mt-1 text-2xl font-semibold tabular-nums">
-                        {formatRate(quote?.buy)}
-                      </div>
-                    </div>
-                    <div>
-                      <div
-                        className="text-xs uppercase tracking-wide"
-                        style={{ color: 'var(--tg-hint)' }}
-                      >
-                        Продажа
-                      </div>
-                      <div className="mt-1 text-2xl font-semibold tabular-nums">
-                        {formatRate(quote?.sell)}
-                      </div>
-                    </div>
+                    {([
+                      {
+                        label: 'Покупка',
+                        value: quote?.buy,
+                        previous: quote?.previousBuy,
+                        delta: quote?.buyDelta,
+                      },
+                      {
+                        label: 'Продажа',
+                        value: quote?.sell,
+                        previous: quote?.previousSell,
+                        delta: quote?.sellDelta,
+                      },
+                    ] as const).map((side) => {
+                      const deltaText = formatDelta(side.delta);
+                      return (
+                        <div key={side.label}>
+                          <div
+                            className="text-xs uppercase tracking-wide"
+                            style={{ color: 'var(--tg-hint)' }}
+                          >
+                            {side.label}
+                          </div>
+                          <div className="mt-1 text-2xl font-semibold tabular-nums">
+                            {formatRate(side.value)}
+                          </div>
+                          {side.previous != null &&
+                          side.delta != null &&
+                          side.delta !== 0 ? (
+                            <div
+                              className="mt-1 text-xs leading-snug"
+                              style={{ color: 'var(--tg-hint)' }}
+                            >
+                              было {formatRate(side.previous)}
+                              {deltaText ? ` · ${deltaText}` : ''}
+                            </div>
+                          ) : null}
+                        </div>
+                      );
+                    })}
                   </div>
                 </section>
               );
