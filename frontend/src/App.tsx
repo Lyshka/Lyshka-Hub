@@ -5,14 +5,11 @@ import {
   type AppBackgroundVariant,
 } from './components/AppBackground';
 import { AdminScreen } from './screens/AdminScreen';
-import { BuyApp } from './screens/BuyApp';
 import { CatsApp } from './screens/CatsApp';
 import { GamesApp } from './screens/GamesApp';
 import { LauncherScreen } from './screens/LauncherScreen';
 import { MedsApp } from './screens/MedsApp';
-import { LinksApp } from './screens/LinksApp';
 import { RatesApp } from './screens/RatesApp';
-import { StatsApp } from './screens/StatsApp';
 import { TelegramProvider, useTelegram } from './telegram/TelegramProvider';
 
 function backgroundVariant(app: PlatformApp | null): AppBackgroundVariant {
@@ -27,15 +24,6 @@ function backgroundVariant(app: PlatformApp | null): AppBackgroundVariant {
   }
   if (app.slug === 'games') {
     return 'games';
-  }
-  if (app.slug === 'stats') {
-    return 'stats';
-  }
-  if (app.slug === 'links') {
-    return 'links';
-  }
-  if (app.slug === 'buy') {
-    return 'buy';
   }
   if (app.slug === 'rates') {
     return 'rates';
@@ -107,12 +95,6 @@ function AppContent() {
     screen = <CatsApp onBack={() => setActiveApp(null)} />;
   } else if (activeApp?.slug === 'games') {
     screen = <GamesApp onBack={() => setActiveApp(null)} />;
-  } else if (activeApp?.slug === 'stats') {
-    screen = <StatsApp onBack={() => setActiveApp(null)} />;
-  } else if (activeApp?.slug === 'links') {
-    screen = <LinksApp onBack={() => setActiveApp(null)} />;
-  } else if (activeApp?.slug === 'buy') {
-    screen = <BuyApp onBack={() => setActiveApp(null)} />;
   } else if (activeApp?.slug === 'rates') {
     screen = <RatesApp onBack={() => setActiveApp(null)} />;
   }

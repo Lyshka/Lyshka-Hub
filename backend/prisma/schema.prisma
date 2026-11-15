@@ -24,11 +24,6 @@ model User {
   steamProfiles SteamProfile[]
   steamGames   SteamWishlistGame[]
   cs2ConnectorChallenges Cs2ConnectorChallenge[]
-  studySections StudySection[]
-  studyItems    StudyItem[]
-  buyListsOwned BuyList[]       @relation("BuyListOwner")
-  buyListMembers BuyListMember[]
-  buyListItemsAdded BuyListItem[]
   rateWatches  RateWatch[]
 }
 
@@ -233,102 +228,6 @@ model SteamMarketPrice {
   marketHashName String   @id
   priceUsd       Float?
   updatedAt      DateTime @updatedAt
-}
-
-model StudySection {
-  id        String      @id @default(cuid())
-  userId    BigInt
-  title     String
-  sortOrder Int         @default(0)
-  deletedAt DateTime?
-  createdAt DateTime    @default(now())
-  updatedAt DateTime    @updatedAt
-  user      User        @relation(fields: [userId], references: [id], onDelete: Cascade)
-  items     StudyItem[]
-
-  @@index([userId, sortOrder])
-  @@index([userId, deletedAt])
-}
-
-model StudyItem {
-  id        String         @id @default(cuid())
-  userId    BigInt
-  sectionId String
-  title     String
-  note      String         @default("")
-  sortOrder Int            @default(0)
-  deletedAt DateTime?
-  createdAt DateTime       @default(now())
-  updatedAt DateTime       @updatedAt
-  user      User           @relation(fields: [userId], references: [id], onDelete: Cascade)
-  section   StudySection   @relation(fields: [sectionId], references: [id], onDelete: Cascade)
-  urls      StudyItemUrl[]
-
-  @@index([userId, sectionId])
-  @@index([sectionId, sortOrder])
-  @@index([userId, deletedAt])
-}
-
-model StudyItemUrl {
-  id        String    @id @default(cuid())
-  itemId    String
-  url       String
-  title     String?
-  sortOrder Int       @default(0)
-  deletedAt DateTime?
-  createdAt DateTime  @default(now())
-  item      StudyItem @relation(fields: [itemId], references: [id], onDelete: Cascade)
-
-  @@index([itemId, sortOrder])
-  @@index([itemId, deletedAt])
-}
-
-model BuyList {
-  id        String          @id @default(cuid())
-  ownerId   BigInt
-  title     String
-  shareCode String?         @unique
-  isShared  Boolean         @default(false)
-  sortOrder Int             @default(0)
-  createdAt DateTime        @default(now())
-  updatedAt DateTime        @updatedAt
-  owner     User            @relation("BuyListOwner", fields: [ownerId], references: [id], onDelete: Cascade)
-  members   BuyListMember[]
-  items     BuyListItem[]
-
-  @@index([ownerId, sortOrder])
-}
-
-model BuyListMember {
-  id       String   @id @default(cuid())
-  listId   String
-  userId   BigInt
-  joinedAt DateTime @default(now())
-  list     BuyList  @relation(fields: [listId], references: [id], onDelete: Cascade)
-  user     User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-
-  @@unique([listId, userId])
-  @@index([userId])
-}
-
-model BuyListItem {
-  id         String   @id @default(cuid())
-  listId     String
-  addedById  BigInt
-  title      String
-  note       String   @default("")
-  imageUrl   String   @default("")
-  productUrl String   @default("")
-  source     String   @default("manual")
-  purchased  Boolean  @default(false)
-  sortOrder  Int      @default(0)
-  createdAt  DateTime @default(now())
-  updatedAt  DateTime @updatedAt
-  list       BuyList  @relation(fields: [listId], references: [id], onDelete: Cascade)
-  addedBy    User     @relation(fields: [addedById], references: [id], onDelete: Cascade)
-
-  @@index([listId, sortOrder])
-  @@index([listId, purchased])
 }
 
 model RateWatch {

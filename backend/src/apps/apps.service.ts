@@ -36,33 +36,6 @@ const CATALOG = [
     isSystem: false,
   },
   {
-    slug: 'stats',
-    name: 'Статистика',
-    description: 'CS2 / Faceit / Leetify по Steam профилю',
-    icon: 'stats',
-    color: '#0e7490',
-    sortOrder: 50,
-    isSystem: false,
-  },
-  {
-    slug: 'links',
-    name: 'Ссылки',
-    description: 'Разделы, темы и полезные ссылки',
-    icon: 'links',
-    color: '#65a30d',
-    sortOrder: 60,
-    isSystem: false,
-  },
-  {
-    slug: 'buy',
-    name: 'Покупки',
-    description: 'Списки покупок — личные и общие по коду',
-    icon: 'buy',
-    color: '#a21caf',
-    sortOrder: 65,
-    isSystem: false,
-  },
-  {
     slug: 'rates',
     name: 'Курсы',
     description: 'Приорбанк по карте, планки и калькулятор вывода',
@@ -134,9 +107,7 @@ export class AppsService implements OnModuleInit {
   }
 
   async ensureCatalog() {
-    await this.renameStudyAppToLinks();
-    await this.deactivateHealthApp();
-    await this.deactivateFinanceApp();
+    await this.deactivateRemovedApps();
 
     for (const item of CATALOG) {
       await this.prisma.app.upsert({
@@ -181,65 +152,29 @@ export class AppsService implements OnModuleInit {
     }
   }
 
-  private async deactivateHealthApp() {
+  private async deactivateRemovedApps() {
+    const slugs = [
+      'health',
+      'finance',
+      'stats',
+      'links',
+      'buy',
+      'study',
+    ];
+    const apps = await this.prisma.app.findMany({
+      where: { slug: { in: slugs } },
+    });
+    if (apps.length === 0) {
+      return;
+    }
+    const ids = apps.map((app) => app.id);
+    await this.prisma.userAppGrant.deleteMany({
+      where: { appId: { in: ids } },
+    });
     await this.prisma.app.updateMany({
-      where: { slug: 'health' },
+      where: { id: { in: ids } },
       data: { active: false },
     });
-  }
-
-  private async deactivateFinanceApp() {
-    const app = await this.prisma.app.findUnique({ where: { slug: 'finance' } });
-    if (!app) {
-      return;
-    }
-    await this.prisma.userAppGrant.deleteMany({ where: { appId: app.id } });
-    await this.prisma.app.update({
-      where: { id: app.id },
-      data: { active: false },
-    });
-  }
-
-  private async renameStudyAppToLinks() {
-    const legacy = await this.prisma.app.findUnique({ where: { slug: 'study' } });
-    if (!legacy) {
-      return;
-    }
-
-    const current = await this.prisma.app.findUnique({ where: { slug: 'links' } });
-    if (!current) {
-      await this.prisma.app.update({
-        where: { id: legacy.id },
-        data: {
-          slug: 'links',
-          name: 'Ссылки',
-          description: 'Разделы, темы и полезные ссылки',
-          icon: 'links',
-        },
-      });
-      return;
-    }
-
-    const grants = await this.prisma.userAppGrant.findMany({
-      where: { appId: legacy.id },
-    });
-    for (const grant of grants) {
-      await this.prisma.userAppGrant.upsert({
-        where: {
-          userId_appId: {
-            userId: grant.userId,
-            appId: current.id,
-          },
-        },
-        create: {
-          userId: grant.userId,
-          appId: current.id,
-        },
-        update: {},
-      });
-    }
-    await this.prisma.userAppGrant.deleteMany({ where: { appId: legacy.id } });
-    await this.prisma.app.delete({ where: { id: legacy.id } });
   }
 
   async listForUser(userId: number) {

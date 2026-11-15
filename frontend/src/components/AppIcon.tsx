@@ -102,65 +102,6 @@ export function AppIcon({ slug, className = 'h-9 w-9' }: AppIconProps) {
     );
   }
 
-  if (slug === 'stats') {
-    return (
-      <svg viewBox="0 0 48 48" fill="none" className={className} aria-hidden>
-        <path
-          d="M10 36V20h7v16H10Zm10.5 0V12h7v24h-7ZM31 36V24h7v12h-7Z"
-          fill="currentColor"
-        />
-        <path
-          d="M12 16.5 21 10l9 7 8-8"
-          stroke="#fff"
-          strokeWidth="2.4"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        />
-      </svg>
-    );
-  }
-
-  if (slug === 'links') {
-    return (
-      <svg viewBox="0 0 48 48" fill="none" className={className} aria-hidden>
-        <path
-          d="M20.5 27.5a7.5 7.5 0 0 1 0-10.6l4.2-4.2a7.5 7.5 0 1 1 10.6 10.6l-2.1 2.1"
-          stroke="currentColor"
-          strokeWidth="3.2"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        />
-        <path
-          d="M27.5 20.5a7.5 7.5 0 0 1 0 10.6l-4.2 4.2a7.5 7.5 0 1 1-10.6-10.6l2.1-2.1"
-          stroke="#fff"
-          strokeWidth="3.2"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          opacity="0.9"
-        />
-      </svg>
-    );
-  }
-
-  if (slug === 'buy') {
-    return (
-      <svg viewBox="0 0 48 48" fill="none" className={className} aria-hidden>
-        <path
-          d="M10 12h28l-2.5 20H12.5L10 12Z"
-          fill="currentColor"
-        />
-        <path
-          d="M18 12c0-3.3 2.7-6 6-6s6 2.7 6 6"
-          stroke="currentColor"
-          strokeWidth="3"
-          strokeLinecap="round"
-        />
-        <circle cx="19" cy="36" r="2.5" fill="#fff" />
-        <circle cx="31" cy="36" r="2.5" fill="#fff" />
-      </svg>
-    );
-  }
-
   if (slug === 'rates') {
     return (
       <svg viewBox="0 0 48 48" fill="none" className={className} aria-hidden>
@@ -243,27 +184,6 @@ export function appAccent(slug: string, fallback: string) {
       from: '#66c0f4',
       to: '#1b2838',
       glow: 'rgba(27, 40, 56, 0.45)',
-    };
-  }
-  if (slug === 'stats') {
-    return {
-      from: '#22d3ee',
-      to: '#0e7490',
-      glow: 'rgba(14, 116, 144, 0.4)',
-    };
-  }
-  if (slug === 'links') {
-    return {
-      from: '#84cc16',
-      to: '#3f6212',
-      glow: 'rgba(101, 163, 13, 0.4)',
-    };
-  }
-  if (slug === 'buy') {
-    return {
-      from: '#e879f9',
-      to: '#a21caf',
-      glow: 'rgba(162, 28, 175, 0.4)',
     };
   }
   if (slug === 'rates') {

@@ -5,15 +5,12 @@ import { AdminModule } from './admin/admin.module';
 import { AppsModule } from './apps/apps.module';
 import { AuthModule } from './auth/auth.module';
 import { BotModule } from './bot/bot.module';
-import { BuyModule } from './buy/buy.module';
 import { CatsModule } from './cats/cats.module';
 import { GamesModule } from './games/games.module';
 import { MedsModule } from './meds/meds.module';
 import { PrismaModule } from './prisma/prisma.module';
 import { RatesModule } from './rates/rates.module';
 import { RemindersModule } from './reminders/reminders.module';
-import { StatsModule } from './stats/stats.module';
-import { StudyModule } from './study/study.module';
 import { UsersModule } from './users/users.module';
 
 @Module({
@@ -30,9 +27,6 @@ import { UsersModule } from './users/users.module';
     MedsModule,
     CatsModule,
     GamesModule,
-    StatsModule,
-    StudyModule,
-    BuyModule,
     AdminModule,
     BotModule,
     RemindersModule,

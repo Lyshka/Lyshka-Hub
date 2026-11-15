@@ -71,12 +71,6 @@ export class AuthService {
         .setGrant(userId, 'games', true)
         .catch(() => undefined);
       await this.appsService
-        .setGrant(userId, 'stats', true)
-        .catch(() => undefined);
-      await this.appsService
-        .setGrant(userId, 'links', true)
-        .catch(() => undefined);
-      await this.appsService
         .setGrant(userId, 'rates', true)
         .catch(() => undefined);
     }
