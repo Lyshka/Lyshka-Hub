@@ -537,16 +537,16 @@ export class RatesService {
       lines.push(
         '',
         'USD:',
-        this.formatDigestLine('Покупка', rates.usd.buy, previous?.usd?.buy),
-        this.formatDigestLine('Продажа', rates.usd.sell, previous?.usd?.sell),
+        this.formatDigestLine('Покупка', rates.usd.buy, previous?.usd?.buy, 'buy'),
+        this.formatDigestLine('Продажа', rates.usd.sell, previous?.usd?.sell, 'sell'),
       );
     }
     if (rates.eur) {
       lines.push(
         '',
         'EUR:',
-        this.formatDigestLine('Покупка', rates.eur.buy, previous?.eur?.buy),
-        this.formatDigestLine('Продажа', rates.eur.sell, previous?.eur?.sell),
+        this.formatDigestLine('Покупка', rates.eur.buy, previous?.eur?.buy, 'buy'),
+        this.formatDigestLine('Продажа', rates.eur.sell, previous?.eur?.sell, 'sell'),
       );
     }
 
@@ -565,6 +565,7 @@ export class RatesService {
     label: string,
     value: number,
     previous: number | null | undefined,
+    side: 'buy' | 'sell',
   ): string {
     if (previous == null || previous === value) {
       return `${label}: ${this.formatRate(value)} BYN`;
@@ -572,7 +573,9 @@ export class RatesService {
 
     const delta = value - previous;
     const sign = delta > 0 ? '+' : '';
-    const quality = delta > 0 ? 'хуже' : 'лучше';
+    const better =
+      side === 'buy' ? delta > 0 : delta < 0;
+    const quality = better ? 'лучше' : 'хуже';
     const arrow = delta > 0 ? '↑' : '↓';
     return `${label}: ${this.formatRate(value)} BYN (было ${this.formatRate(previous)}, ${arrow} ${sign}${this.formatRate(delta)} ${quality})`;
   }

@@ -28,12 +28,16 @@ function formatMoney(value: number | null | undefined, digits = 2) {
   return value.toFixed(digits);
 }
 
-function formatDelta(delta: number | null | undefined) {
+function formatDelta(
+  delta: number | null | undefined,
+  side: 'buy' | 'sell',
+) {
   if (delta == null || !Number.isFinite(delta) || delta === 0) {
     return null;
   }
   const sign = delta > 0 ? '+' : '';
-  const quality = delta > 0 ? 'хуже' : 'лучше';
+  const better = side === 'buy' ? delta > 0 : delta < 0;
+  const quality = better ? 'лучше' : 'хуже';
   const arrow = delta > 0 ? '↑' : '↓';
   return `${arrow} ${sign}${formatRate(delta)} ${quality}`;
 }
@@ -257,18 +261,20 @@ export function RatesApp({ onBack }: RatesAppProps) {
                     {([
                       {
                         label: 'Покупка',
+                        side: 'buy' as const,
                         value: quote?.buy,
                         previous: quote?.previousBuy,
                         delta: quote?.buyDelta,
                       },
                       {
                         label: 'Продажа',
+                        side: 'sell' as const,
                         value: quote?.sell,
                         previous: quote?.previousSell,
                         delta: quote?.sellDelta,
                       },
                     ] as const).map((side) => {
-                      const deltaText = formatDelta(side.delta);
+                      const deltaText = formatDelta(side.delta, side.side);
                       return (
                         <div key={side.label}>
                           <div
