@@ -7,6 +7,10 @@ import { Telegraf } from 'telegraf';
 @Injectable()
 export class BotService implements OnModuleInit, OnModuleDestroy {
   private cachedUrl: string | null = null;
+  private readonly avatarCache = new Map<
+    number,
+    { dataUrl: string | null; at: number }
+  >();
   private timer: NodeJS.Timeout | null = null;
 
   constructor(
@@ -42,6 +46,35 @@ export class BotService implements OnModuleInit, OnModuleDestroy {
       return null;
     }
     return fromEnv.replace(/\/$/, '');
+  }
+
+  /**
+   * Smallest Telegram profile photo of a user as a data URL (cached for 6h).
+   * Goes through the backend so the bot token never reaches the client.
+   */
+  async getAvatarDataUrl(userId: number): Promise<string | null> {
+    const cached = this.avatarCache.get(userId);
+    if (cached && Date.now() - cached.at < 6 * 60 * 60 * 1000) {
+      return cached.dataUrl;
+    }
+    let dataUrl: string | null = null;
+    try {
+      const photos = await this.bot.telegram.getUserProfilePhotos(userId, 0, 1);
+      const sizes = photos.photos[0];
+      const small = sizes?.[0];
+      if (small) {
+        const link = await this.bot.telegram.getFileLink(small.file_id);
+        const response = await fetch(link.toString());
+        if (response.ok) {
+          const buffer = Buffer.from(await response.arrayBuffer());
+          dataUrl = `data:image/jpeg;base64,${buffer.toString('base64')}`;
+        }
+      }
+    } catch {
+      dataUrl = null;
+    }
+    this.avatarCache.set(userId, { dataUrl, at: Date.now() });
+    return dataUrl;
   }
 
   getWebAppUrl(appSlug?: string): string | null {

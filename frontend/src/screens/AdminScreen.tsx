@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   api,
   type AdminOverview,
@@ -52,6 +52,22 @@ export function AdminScreen({ onBack }: AdminScreenProps) {
   const [searched, setSearched] = useState(false);
   const [searching, setSearching] = useState(false);
   const [busyKey, setBusyKey] = useState<string | null>(null);
+  const [avatars, setAvatars] = useState<Record<string, string | null>>({});
+  const requestedAvatars = useRef(new Set<number>());
+
+  useEffect(() => {
+    const ids = [...(data?.users ?? []), ...searchResults]
+      .map((u) => u.id)
+      .filter((id) => !requestedAvatars.current.has(id));
+    if (ids.length === 0) {
+      return;
+    }
+    ids.forEach((id) => requestedAvatars.current.add(id));
+    api
+      .adminAvatars(initData, ids)
+      .then((res) => setAvatars((prev) => ({ ...prev, ...res.avatars })))
+      .catch(() => undefined);
+  }, [data, searchResults, initData]);
 
   const grantableApps = (data?.apps ?? []).filter((a) => !a.isSystem);
 
@@ -176,6 +192,7 @@ export function AdminScreen({ onBack }: AdminScreenProps) {
                     user={user}
                     grantableApps={grantableApps}
                     busyKey={busyKey}
+                    avatar={avatars[String(user.id)] ?? null}
                     onToggle={(app, enabled) => void toggleGrant(user, app, enabled)}
                   />
                 ))}
@@ -198,7 +215,6 @@ export function AdminScreen({ onBack }: AdminScreenProps) {
                 }}
                 placeholder="ID или @username"
                 hint="Можно искать по части ID: «80» найдёт 802429313"
-                autoFocus
               />
               <Button block icon="search" loading={searching} onClick={() => void searchUsers()}>
                 Найти
@@ -221,6 +237,7 @@ export function AdminScreen({ onBack }: AdminScreenProps) {
                     user={user}
                     grantableApps={grantableApps}
                     busyKey={busyKey}
+                    avatar={avatars[String(user.id)] ?? null}
                     onToggle={(app, enabled) => void toggleGrant(user, app, enabled)}
                   />
                 ))}
@@ -237,9 +254,11 @@ function UserGrantsCard({
   user,
   grantableApps,
   busyKey,
+  avatar,
   onToggle,
 }: {
   user: AdminUser;
+  avatar: string | null;
   grantableApps: PlatformApp[];
   busyKey: string | null;
   onToggle: (app: PlatformApp, enabled: boolean) => void;
@@ -251,6 +270,14 @@ function UserGrantsCard({
   return (
     <Card as="article" padded={false} className="overflow-hidden">
       <div className="flex items-center gap-3 p-4">
+        {avatar ? (
+          <img
+            src={avatar}
+            alt=""
+            className="animate-fade h-12 w-12 shrink-0 rounded-full object-cover"
+            style={{ boxShadow: '0 0 0 2px var(--glass-border)' }}
+          />
+        ) : (
         <span
           className="font-display flex h-12 w-12 shrink-0 items-center justify-center rounded-full text-base font-semibold text-white"
           style={{
@@ -259,6 +286,7 @@ function UserGrantsCard({
         >
           {initials(user)}
         </span>
+        )}
         <div className="min-w-0 flex-1">
           <h3 className="font-display truncate text-[1.05rem] font-semibold">{fullName}</h3>
           <p className="tabular truncate text-[13px]" style={{ color: 'var(--app-hint)' }}>

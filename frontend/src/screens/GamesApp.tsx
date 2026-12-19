@@ -145,8 +145,8 @@ function ProgressBar({ value, color = 'var(--accent)' }: { value: number; color?
 function ProgressRing({
   progress,
   color,
-  size = 68,
-  stroke = 7,
+  size = 78,
+  stroke = 6,
   children,
 }: {
   progress: number;
@@ -725,13 +725,13 @@ function WeeklyDropPanel({
             </span>
           ) : (
             <>
-              <span className="font-display tabular text-xl leading-none font-semibold">
+              <span className="font-display tabular text-[1.05rem] leading-none font-semibold">
                 {drop.pending}
-                <span className="text-[12px] font-medium" style={hint}>
+                <span className="text-[11px] font-medium" style={hint}>
                   /{drop.total}
                 </span>
               </span>
-              <span className="mt-0.5 text-[9px] font-bold tracking-[0.08em] uppercase" style={hint}>
+              <span className="mt-1 text-[8px] font-bold tracking-[0.04em] uppercase" style={hint}>
                 осталось
               </span>
             </>
@@ -1558,7 +1558,7 @@ function InventoryPanel({ items }: { items: InventoryItem[] }) {
         </div>
 
         {activeFilterCount > 0 ? (
-          <div className="no-scrollbar -mx-4 flex gap-1.5 overflow-x-auto px-4">
+          <div className="flex flex-wrap gap-1.5">
             {activeChips.map((chip) => (
               <button
                 key={chip.key}

@@ -370,12 +370,13 @@ function MedRow({
         </div>
       </div>
       {med.instructions ? (
-        <p
-          className="mx-4 mb-4 -mt-1 line-clamp-2 rounded-xl px-3 py-2 text-[13px] leading-relaxed"
-          style={{ background: 'var(--fill-soft)', color: 'var(--app-hint)' }}
+        <div
+          className="flex items-start gap-2.5 px-4 py-3 text-[13px] leading-relaxed"
+          style={{ borderTop: '1px solid var(--app-border)', color: 'var(--app-hint)' }}
         >
-          {med.instructions}
-        </p>
+          <Icon name="info" size={16} className="mt-[3px]" />
+          <span className="line-clamp-3 whitespace-pre-wrap">{med.instructions}</span>
+        </div>
       ) : null}
     </Card>
   );

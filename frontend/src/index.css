@@ -145,6 +145,14 @@ button:disabled {
   outline-offset: 2px;
 }
 
+/* Text fields draw their own focus ring on the wrapper — no second outline inside. */
+input:focus-visible,
+textarea:focus-visible,
+.app-input:focus-visible,
+.field-input:focus-visible {
+  outline: none;
+}
+
 ::selection {
   background: color-mix(in srgb, var(--accent) 28%, transparent);
 }

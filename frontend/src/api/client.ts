@@ -339,6 +339,11 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ initData, query }),
     }),
+  adminAvatars: (initData: string, userIds: number[]) =>
+    request<{ avatars: Record<string, string | null> }>('/api/admin/avatars', {
+      method: 'POST',
+      body: JSON.stringify({ initData, userIds }),
+    }),
   setGrant: (
     initData: string,
     data: { userId: number; appSlug: string; enabled: boolean },

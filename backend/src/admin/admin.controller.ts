@@ -1,13 +1,20 @@
 import { Body, Controller, Post } from '@nestjs/common';
 import { AuthService } from '../auth/auth.service';
 import { AppsService } from '../apps/apps.service';
-import { AdminInitDto, AdminSearchDto, SetGrantDto } from './admin.dto';
+import { BotService } from '../bot/bot.service';
+import {
+  AdminAvatarsDto,
+  AdminInitDto,
+  AdminSearchDto,
+  SetGrantDto,
+} from './admin.dto';
 
 @Controller('admin')
 export class AdminController {
   constructor(
     private readonly authService: AuthService,
     private readonly appsService: AppsService,
+    private readonly botService: BotService,
   ) {}
 
   private async adminId(initData?: string) {
@@ -31,6 +38,16 @@ export class AdminController {
     await this.adminId(dto.initData);
     const users = await this.appsService.searchUsers(dto.query);
     return { users };
+  }
+
+  @Post('avatars')
+  async avatars(@Body() dto: AdminAvatarsDto) {
+    await this.adminId(dto.initData);
+    const ids = [...new Set(dto.userIds)].slice(0, 50);
+    const entries = await Promise.all(
+      ids.map(async (id) => [id, await this.botService.getAvatarDataUrl(id)] as const),
+    );
+    return { avatars: Object.fromEntries(entries) as Record<number, string | null> };
   }
 
   @Post('grants')

@@ -13,6 +13,12 @@ export class AdminSearchDto extends AdminInitDto {
   query!: string;
 }
 
+export class AdminAvatarsDto extends AdminInitDto {
+  @IsInt({ each: true })
+  @Type(() => Number)
+  userIds!: number[];
+}
+
 export class SetGrantDto extends AdminInitDto {
   @IsInt()
   @Min(1)
