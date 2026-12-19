@@ -6,9 +6,11 @@ import {
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import {
+  addDaysToYmd,
   formatYmd,
   nextDueFromTake,
   startOfNextLocalDay,
+  zonedDateTimeToUtc,
 } from '../common/calendar';
 import { PrismaService } from '../prisma/prisma.service';
 import { serializeIntake, serializeMedication } from './meds.serializer';
@@ -169,7 +171,19 @@ export class MedsService implements OnModuleInit {
       },
     });
 
-    return serializeMedication(med);
+    return serializeMedication(med, settings?.timezone || 'Europe/Moscow');
+  }
+
+  async remove(userId: number, medicationId: string) {
+    const med = await this.getOwned(userId, medicationId);
+    await this.prisma.$transaction([
+      this.prisma.medicationIntake.updateMany({
+        where: { medicationId: med.id },
+        data: { medicationName: med.name },
+      }),
+      this.prisma.medication.delete({ where: { id: med.id } }),
+    ]);
+    return { ok: true, id: med.id };
   }
 
   async update(
@@ -201,7 +215,9 @@ export class MedsService implements OnModuleInit {
       },
     });
 
-    return serializeMedication(updated);
+    const timeZone = await this.timezone(userId);
+    const normalized = await this.normalizeMedicationSchedule(updated, timeZone);
+    return serializeMedication(normalized, timeZone);
   }
 
   async take(
@@ -231,6 +247,7 @@ export class MedsService implements OnModuleInit {
           tabletsCount: tablets,
           mgPerTablet: med.mgPerTablet,
           totalMg: tablets * med.mgPerTablet,
+          medicationName: med.name,
           note: options?.note,
         },
         include: { medication: true },
@@ -301,12 +318,13 @@ export class MedsService implements OnModuleInit {
       onlyDeleted?: boolean;
     },
   ) {
-    const takenAt: { gte?: Date; lte?: Date } = {};
+    const timeZone = await this.timezone(userId);
+    const takenAt: { gte?: Date; lt?: Date } = {};
     if (options?.from) {
-      takenAt.gte = this.startOfDay(options.from);
+      takenAt.gte = this.startOfDay(options.from, timeZone);
     }
     if (options?.to) {
-      takenAt.lte = this.endOfDay(options.to);
+      takenAt.lt = this.endOfDay(options.to, timeZone);
     }
 
     let deletedFilter: { deletedAt: null } | { deletedAt: { not: null } } | object =
@@ -342,6 +360,7 @@ export class MedsService implements OnModuleInit {
       data: { deletedAt: new Date() },
       include: { medication: true },
     });
+    await this.recomputeSchedules(userId, intake.medicationId);
     return serializeIntake(updated);
   }
 
@@ -356,6 +375,7 @@ export class MedsService implements OnModuleInit {
       data: { deletedAt: null },
       include: { medication: true },
     });
+    await this.recomputeSchedules(userId, intake.medicationId);
     return serializeIntake(updated);
   }
 
@@ -367,12 +387,13 @@ export class MedsService implements OnModuleInit {
       throw new BadRequestException('Укажите период удаления');
     }
 
-    const takenAt: { gte?: Date; lte?: Date } = {};
+    const timeZone = await this.timezone(userId);
+    const takenAt: { gte?: Date; lt?: Date } = {};
     if (options.from) {
-      takenAt.gte = this.startOfDay(options.from);
+      takenAt.gte = this.startOfDay(options.from, timeZone);
     }
     if (options.to) {
-      takenAt.lte = this.endOfDay(options.to);
+      takenAt.lt = this.endOfDay(options.to, timeZone);
     }
 
     const result = await this.prisma.medicationIntake.updateMany({
@@ -384,6 +405,7 @@ export class MedsService implements OnModuleInit {
       data: { deletedAt: new Date() },
     });
 
+    await this.recomputeSchedules(userId);
     return { ok: true, deleted: result.count };
   }
 
@@ -398,12 +420,56 @@ export class MedsService implements OnModuleInit {
     return { ok: true, deleted: result.count };
   }
 
-  private startOfDay(value: string) {
-    return new Date(`${value}T00:00:00`);
+  /**
+   * Re-derives lastTakenAt / nextDueAt from the remaining (not deleted) intakes,
+   * so hiding or restoring a history record also fixes the schedule.
+   */
+  private async recomputeSchedules(userId: number, medicationId?: string | null) {
+    if (medicationId === null) {
+      return;
+    }
+    const timeZone = await this.timezone(userId);
+    const meds = await this.prisma.medication.findMany({
+      where: {
+        userId: BigInt(userId),
+        ...(medicationId ? { id: medicationId } : {}),
+      },
+    });
+
+    for (const med of meds) {
+      const latest = await this.prisma.medicationIntake.findFirst({
+        where: { medicationId: med.id, deletedAt: null },
+        orderBy: { takenAt: 'desc' },
+        select: { takenAt: true },
+      });
+      const lastTakenAt = latest?.takenAt ?? null;
+      if ((lastTakenAt?.getTime() ?? null) === (med.lastTakenAt?.getTime() ?? null)) {
+        continue;
+      }
+      const nextDueAt = lastTakenAt
+        ? nextDueFromTake(lastTakenAt, med.intervalDays, timeZone)
+        : new Date();
+      await this.prisma.medication.update({
+        where: { id: med.id },
+        data: { lastTakenAt, nextDueAt },
+      });
+    }
   }
 
-  private endOfDay(value: string) {
-    return new Date(`${value}T23:59:59.999`);
+  private parseYmd(value: string) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) {
+      throw new BadRequestException('Дата должна быть в формате ГГГГ-ММ-ДД');
+    }
+    return value;
+  }
+
+  private startOfDay(value: string, timeZone: string) {
+    return zonedDateTimeToUtc(this.parseYmd(value), timeZone, 0, 0, 0);
+  }
+
+  /** Start of the following local day: use with `lt`. */
+  private endOfDay(value: string, timeZone: string) {
+    return zonedDateTimeToUtc(addDaysToYmd(this.parseYmd(value), 1), timeZone, 0, 0, 0);
   }
 
   private async getOwnedIntake(userId: number, intakeId: string) {

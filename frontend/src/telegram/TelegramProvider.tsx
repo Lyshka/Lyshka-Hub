@@ -20,9 +20,20 @@ type TelegramContextValue = {
   isTelegram: boolean;
   startAppSlug: string | null;
   refreshSession: () => Promise<void>;
-  haptic: (type?: 'light' | 'medium' | 'heavy') => void;
+  haptic: (type?: HapticType) => void;
   close: () => void;
 };
+
+export type HapticType =
+  | 'light'
+  | 'medium'
+  | 'heavy'
+  | 'rigid'
+  | 'soft'
+  | 'success'
+  | 'warning'
+  | 'error'
+  | 'selection';
 
 const TelegramContext = createContext<TelegramContextValue | null>(null);
 
@@ -163,7 +174,17 @@ export function TelegramProvider({ children }: { children: ReactNode }) {
         setIsAdmin(session.isAdmin);
       },
       haptic: (type = 'light') => {
-        WebApp.HapticFeedback?.impactOccurred(type);
+        try {
+          if (type === 'success' || type === 'warning' || type === 'error') {
+            WebApp.HapticFeedback?.notificationOccurred(type);
+          } else if (type === 'selection') {
+            WebApp.HapticFeedback?.selectionChanged();
+          } else {
+            WebApp.HapticFeedback?.impactOccurred(type);
+          }
+        } catch {
+          //
+        }
       },
       close: () => {
         WebApp.close();
@@ -175,6 +196,40 @@ export function TelegramProvider({ children }: { children: ReactNode }) {
   return (
     <TelegramContext.Provider value={value}>{children}</TelegramContext.Provider>
   );
+}
+
+/**
+ * Shows Telegram's native back button while mounted and routes it to `onBack`.
+ */
+export function useBackButton(onBack: (() => void) | null | undefined) {
+  useEffect(() => {
+    const button = WebApp.BackButton;
+    if (!button || !onBack) {
+      return;
+    }
+    const handler = () => {
+      try {
+        WebApp.HapticFeedback?.impactOccurred('light');
+      } catch {
+        //
+      }
+      onBack();
+    };
+    try {
+      button.onClick(handler);
+      button.show();
+    } catch {
+      return;
+    }
+    return () => {
+      try {
+        button.offClick(handler);
+        button.hide();
+      } catch {
+        //
+      }
+    };
+  }, [onBack]);
 }
 
 export function useTelegram() {

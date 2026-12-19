@@ -5,7 +5,20 @@ import {
   type RatesOverview,
   type RatesWatch,
 } from '../api/client';
-import { Shell } from '../components/Shell';
+import { AppIconTile } from '../components/AppIcon';
+import { useFeedback } from '../components/feedback';
+import { Icon } from '../components/Icon';
+import { Shell, type ShellTab } from '../components/Shell';
+import {
+  Badge,
+  Button,
+  Card,
+  LoadingCards,
+  Notice,
+  PageHeader,
+  Switch,
+  TextField,
+} from '../components/ui';
 import { useTelegram } from '../telegram/TelegramProvider';
 
 type RatesAppProps = {
@@ -25,43 +38,53 @@ function formatMoney(value: number | null | undefined, digits = 2) {
   if (value == null || !Number.isFinite(value)) {
     return '—';
   }
-  return value.toFixed(digits);
+  return new Intl.NumberFormat('ru-RU', {
+    minimumFractionDigits: digits,
+    maximumFractionDigits: digits,
+  }).format(value);
 }
 
-function formatDelta(
-  delta: number | null | undefined,
-  side: 'buy' | 'sell',
-) {
+/** Buy going up is good for us (we sell currency), sell going up is bad. */
+function deltaInfo(delta: number | null | undefined, side: 'buy' | 'sell') {
   if (delta == null || !Number.isFinite(delta) || delta === 0) {
     return null;
   }
-  const sign = delta > 0 ? '+' : '';
   const better = side === 'buy' ? delta > 0 : delta < 0;
-  const quality = better ? 'лучше' : 'хуже';
-  const arrow = delta > 0 ? '↑' : '↓';
-  return `${arrow} ${sign}${formatRate(delta)} ${quality}`;
+  return {
+    better,
+    up: delta > 0,
+    text: `${delta > 0 ? '+' : ''}${formatRate(delta)}`,
+    quality: better ? 'лучше' : 'хуже',
+  };
 }
+
+const currencyMeta = {
+  usd: { symbol: '$', name: 'Доллар США', code: 'USD', tint: '#16a34a' },
+  eur: { symbol: '€', name: 'Евро', code: 'EUR', tint: '#4f46e5' },
+} as const;
+
+const quickAmounts = ['500', '1000', '1400', '2000'];
 
 export function RatesApp({ onBack }: RatesAppProps) {
   const { initData, haptic } = useTelegram();
+  const { toast } = useFeedback();
   const [tab, setTab] = useState<Tab>('rates');
   const [data, setData] = useState<RatesOverview | null>(null);
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busyKey, setBusyKey] = useState<string | null>(null);
-  const [draftThresholds, setDraftThresholds] = useState<Record<string, string>>(
-    {},
-  );
+  const [draftThresholds, setDraftThresholds] = useState<Record<string, string>>({});
   const [amountUsd, setAmountUsd] = useState('1400');
   const [calc, setCalc] = useState<RatesCalcResult | null>(null);
   const [calcBusy, setCalcBusy] = useState(false);
   const [calcError, setCalcError] = useState<string | null>(null);
 
-  const tabs = useMemo(
+  const tabs = useMemo<ShellTab<Tab>[]>(
     () => [
-      { id: 'rates' as const, label: 'Курсы' },
-      { id: 'calc' as const, label: 'Калькулятор' },
-      { id: 'alerts' as const, label: 'Планки' },
+      { id: 'rates', label: 'Курсы', icon: 'chart' },
+      { id: 'calc', label: 'Калькулятор', icon: 'calculator' },
+      { id: 'alerts', label: 'Планки', icon: 'target' },
     ],
     [],
   );
@@ -73,8 +96,7 @@ export function RatesApp({ onBack }: RatesAppProps) {
       const next = { ...prev };
       for (const watch of overview.watches) {
         if (next[watch.key] === undefined) {
-          next[watch.key] =
-            watch.threshold == null ? '' : String(watch.threshold);
+          next[watch.key] = watch.threshold == null ? '' : String(watch.threshold);
         }
       }
       return next;
@@ -102,27 +124,42 @@ export function RatesApp({ onBack }: RatesAppProps) {
     };
   }, [load]);
 
+  async function refresh() {
+    setRefreshing(true);
+    try {
+      await load();
+      toast({ text: 'Курсы обновлены', tone: 'success' });
+    } catch (err) {
+      toast({ text: err instanceof Error ? err.message : 'Ошибка обновления', tone: 'danger' });
+    } finally {
+      setRefreshing(false);
+    }
+  }
+
+  function applyWatch(result: { rates: RatesOverview['rates']; watch: RatesWatch }) {
+    setData((prev) =>
+      prev
+        ? {
+            ...prev,
+            rates: result.rates,
+            watches: prev.watches.map((item) =>
+              item.key === result.watch.key ? result.watch : item,
+            ),
+          }
+        : prev,
+    );
+  }
+
   async function toggleWatch(watch: RatesWatch) {
     setBusyKey(watch.key);
-    haptic('light');
     try {
       const result = await api.ratesWatch(initData, {
         key: watch.key,
         enabled: !watch.enabled,
       });
-      setData((prev) =>
-        prev
-          ? {
-              ...prev,
-              rates: result.rates,
-              watches: prev.watches.map((item) =>
-                item.key === result.watch.key ? result.watch : item,
-              ),
-            }
-          : prev,
-      );
+      applyWatch(result);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Ошибка');
+      toast({ text: err instanceof Error ? err.message : 'Ошибка', tone: 'danger' });
     } finally {
       setBusyKey(null);
     }
@@ -132,7 +169,7 @@ export function RatesApp({ onBack }: RatesAppProps) {
     const raw = (draftThresholds[watch.key] ?? '').trim().replace(',', '.');
     const threshold = raw === '' ? null : Number(raw);
     if (raw !== '' && (!Number.isFinite(threshold) || (threshold ?? 0) < 0)) {
-      setError('Некорректная планка');
+      toast({ text: 'Некорректная планка', tone: 'danger' });
       return;
     }
 
@@ -142,28 +179,22 @@ export function RatesApp({ onBack }: RatesAppProps) {
       const result = await api.ratesWatch(initData, {
         key: watch.key,
         threshold,
-        enabled: threshold == null ? false : true,
+        enabled: threshold != null,
       });
-      setData((prev) =>
-        prev
-          ? {
-              ...prev,
-              rates: result.rates,
-              watches: prev.watches.map((item) =>
-                item.key === result.watch.key ? result.watch : item,
-              ),
-            }
-          : prev,
-      );
+      applyWatch(result);
       setDraftThresholds((prev) => ({
         ...prev,
-        [watch.key]:
-          result.watch.threshold == null
-            ? ''
-            : String(result.watch.threshold),
+        [watch.key]: result.watch.threshold == null ? '' : String(result.watch.threshold),
       }));
+      toast({
+        text:
+          result.watch.threshold == null
+            ? `Планка ${watch.currency} снята`
+            : `Планка ${watch.currency}: ${formatRate(result.watch.threshold)} BYN`,
+        tone: 'success',
+      });
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Ошибка');
+      toast({ text: err instanceof Error ? err.message : 'Ошибка', tone: 'danger' });
     } finally {
       setBusyKey(null);
     }
@@ -196,276 +227,355 @@ export function RatesApp({ onBack }: RatesAppProps) {
   }
 
   return (
-    <div className="mx-auto flex min-h-[100dvh] w-full max-w-md flex-col">
-      <header className="flex items-center gap-3 px-4 pt-4">
-        <button
-          type="button"
-          onClick={onBack}
-          className="rounded-xl px-3 py-2 text-sm font-medium"
-          style={{ background: 'var(--app-surface)', color: 'var(--tg-text)' }}
-        >
-          Назад
-        </button>
-        <div>
-          <h1 className="font-display text-xl font-semibold">Курсы</h1>
-          <p className="text-xs" style={{ color: 'var(--tg-hint)' }}>
-            Приорбанк · по карте
-          </p>
-        </div>
-      </header>
+    <div className="mx-auto w-full max-w-md">
+      <PageHeader
+        onBack={onBack}
+        icon={<AppIconTile slug="rates" />}
+        eyebrow="Приорбанк · по карте"
+        title="Курсы"
+        right={
+          <Button
+            size="sm"
+            variant="glass"
+            iconOnly
+            icon="refresh"
+            loading={refreshing}
+            onClick={() => void refresh()}
+            aria-label="Обновить"
+          />
+        }
+      />
 
       <Shell tab={tab} onTabChange={setTab} tabs={tabs}>
         {error ? (
-          <div
-            className="mb-4 rounded-2xl px-4 py-3 text-sm"
-            style={{ background: 'var(--app-surface)' }}
-          >
+          <Notice tone="danger" className="mb-4" onClose={() => setError(null)}>
             {error}
-          </div>
+          </Notice>
         ) : null}
 
-        {loading && !data ? (
-          <div
-            className="flex min-h-[40dvh] flex-col items-center justify-center gap-3 text-sm"
-            style={{ color: 'var(--tg-hint)' }}
-          >
-            <div
-              className="h-8 w-8 animate-spin rounded-full border-2 border-current border-t-transparent"
-              aria-hidden
-            />
-            Загрузка курсов…
-          </div>
-        ) : null}
+        {loading && !data ? <LoadingCards count={2} height={190} /> : null}
 
         {!loading && tab === 'rates' ? (
-          <div className="flex flex-col gap-3">
+          <div className="stagger space-y-3">
             {(['usd', 'eur'] as const).map((currency) => {
               const quote = data?.rates[currency];
+              const meta = currencyMeta[currency];
+              const spread = quote ? quote.sell - quote.buy : null;
+              const sides = [
+                {
+                  label: 'Покупка',
+                  hint: 'банк покупает',
+                  side: 'buy' as const,
+                  value: quote?.buy,
+                  previous: quote?.previousBuy,
+                  delta: quote?.buyDelta,
+                },
+                {
+                  label: 'Продажа',
+                  hint: 'банк продаёт',
+                  side: 'sell' as const,
+                  value: quote?.sell,
+                  previous: quote?.previousSell,
+                  delta: quote?.sellDelta,
+                },
+              ];
               return (
-                <section
-                  key={currency}
-                  className="rounded-3xl px-4 py-4"
-                  style={{ background: 'var(--app-surface)' }}
-                >
-                  <div className="mb-3 flex items-baseline justify-between">
-                    <h2 className="text-lg font-semibold uppercase">
-                      {currency}
-                    </h2>
-                    <span className="text-xs" style={{ color: 'var(--tg-hint)' }}>
+                <Card key={currency} className="p-5">
+                  <div className="flex items-center gap-3">
+                    <span
+                      className="font-display flex h-11 w-11 items-center justify-center rounded-full text-xl font-bold text-white"
+                      style={{
+                        background: `linear-gradient(145deg, ${meta.tint}, color-mix(in srgb, ${meta.tint} 60%, #000))`,
+                        boxShadow: `0 8px 18px -8px ${meta.tint}`,
+                      }}
+                    >
+                      {meta.symbol}
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <p className="font-display text-lg leading-tight font-semibold">{meta.code}</p>
+                      <p className="text-[13px]" style={{ color: 'var(--app-hint)' }}>
+                        {meta.name}
+                      </p>
+                    </div>
+                    <Badge tone="neutral">
+                      <Icon name="clock" size={12} strokeWidth={2.4} />
                       {quote?.date
                         ? `${quote.date}${quote.time ? ` ${quote.time}` : ''}`
                         : 'нет данных'}
-                    </span>
+                    </Badge>
                   </div>
-                  <div className="grid grid-cols-2 gap-3">
-                    {([
-                      {
-                        label: 'Покупка',
-                        side: 'buy' as const,
-                        value: quote?.buy,
-                        previous: quote?.previousBuy,
-                        delta: quote?.buyDelta,
-                      },
-                      {
-                        label: 'Продажа',
-                        side: 'sell' as const,
-                        value: quote?.sell,
-                        previous: quote?.previousSell,
-                        delta: quote?.sellDelta,
-                      },
-                    ] as const).map((side) => {
-                      const deltaText = formatDelta(side.delta, side.side);
+
+                  <div className="mt-5 grid grid-cols-2 gap-3">
+                    {sides.map((side) => {
+                      const info = deltaInfo(side.delta, side.side);
                       return (
-                        <div key={side.label}>
-                          <div
-                            className="text-xs uppercase tracking-wide"
-                            style={{ color: 'var(--tg-hint)' }}
+                        <div
+                          key={side.label}
+                          className="rounded-[20px] p-3.5"
+                          style={{ background: 'var(--fill-soft)' }}
+                        >
+                          <p
+                            className="text-[11px] font-bold tracking-wider uppercase"
+                            style={{ color: 'var(--app-hint)' }}
                           >
                             {side.label}
-                          </div>
-                          <div className="mt-1 text-2xl font-semibold tabular-nums">
+                          </p>
+                          <p className="font-display tabular mt-1.5 text-[1.7rem] leading-none font-semibold">
                             {formatRate(side.value)}
-                          </div>
-                          {side.previous != null &&
-                          side.delta != null &&
-                          side.delta !== 0 ? (
-                            <div
-                              className="mt-1 text-xs leading-snug"
-                              style={{ color: 'var(--tg-hint)' }}
-                            >
-                              было {formatRate(side.previous)}
-                              {deltaText ? ` · ${deltaText}` : ''}
+                          </p>
+                          {info ? (
+                            <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
+                              <Badge tone={info.better ? 'success' : 'danger'}>
+                                <Icon
+                                  name={info.up ? 'arrowUp' : 'arrowDown'}
+                                  size={12}
+                                  strokeWidth={2.6}
+                                />
+                                <span className="tabular">{info.text}</span>
+                              </Badge>
+                              <span
+                                className="text-[11px] font-semibold"
+                                style={{
+                                  color: info.better ? 'var(--app-success)' : 'var(--app-danger)',
+                                }}
+                              >
+                                {info.quality}
+                              </span>
                             </div>
+                          ) : (
+                            <p className="mt-2.5 text-[11px]" style={{ color: 'var(--app-hint)' }}>
+                              {side.hint}
+                            </p>
+                          )}
+                          {info && side.previous != null ? (
+                            <p className="tabular mt-1 text-[11px]" style={{ color: 'var(--app-hint)' }}>
+                              было {formatRate(side.previous)}
+                            </p>
                           ) : null}
                         </div>
                       );
                     })}
                   </div>
-                </section>
+
+                  {spread != null && Number.isFinite(spread) ? (
+                    <p className="tabular mt-3 px-1 text-xs" style={{ color: 'var(--app-hint)' }}>
+                      Спред: {formatRate(spread)} BYN
+                    </p>
+                  ) : null}
+                </Card>
               );
             })}
           </div>
         ) : null}
 
         {!loading && tab === 'calc' ? (
-          <div className="flex flex-col gap-3">
-            <section
-              className="rounded-3xl px-4 py-4"
-              style={{ background: 'var(--app-surface)' }}
-            >
-              <label className="text-sm font-medium">Сумма вывода, USD</label>
-              <input
+          <div className="space-y-4">
+            <Card className="space-y-3 p-5">
+              <TextField
+                label="Сумма вывода"
                 value={amountUsd}
                 onChange={(event) => setAmountUsd(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter') {
+                    void runCalc();
+                  }
+                }}
                 inputMode="decimal"
-                className="mt-2 w-full rounded-2xl border-0 px-4 py-3 text-lg outline-none"
-                style={{
-                  background: 'var(--app-bg)',
-                  color: 'var(--tg-text)',
-                }}
                 placeholder="1400"
+                suffix="USD"
+                icon="wallet"
               />
-              <button
-                type="button"
-                disabled={calcBusy}
-                onClick={() => void runCalc()}
-                className="mt-3 w-full rounded-2xl px-4 py-3 text-sm font-semibold"
-                style={{
-                  background: 'var(--tg-button)',
-                  color: 'var(--tg-button-text)',
-                  opacity: calcBusy ? 0.7 : 1,
-                }}
-              >
-                {calcBusy ? 'Считаю…' : 'Рассчитать'}
-              </button>
-              <p className="mt-3 text-xs leading-relaxed" style={{ color: 'var(--tg-hint)' }}>
-                USD → EUR по расчётному курсу Visa, затем EUR → BYN по покупке
-                Приорбанка по карте.
-              </p>
-            </section>
-
-            {calcError ? (
-              <div
-                className="rounded-2xl px-4 py-3 text-sm"
-                style={{ background: 'var(--app-surface)' }}
-              >
-                {calcError}
+              <div className="flex gap-2">
+                {quickAmounts.map((amount) => (
+                  <button
+                    key={amount}
+                    type="button"
+                    onClick={() => {
+                      haptic('selection');
+                      setAmountUsd(amount);
+                    }}
+                    className="pressable tabular flex-1 rounded-xl py-2 text-[13px] font-bold"
+                    style={
+                      amountUsd === amount
+                        ? {
+                            background: 'color-mix(in srgb, var(--accent) 16%, transparent)',
+                            color: 'var(--accent)',
+                          }
+                        : { background: 'var(--fill-soft)', color: 'var(--app-hint)' }
+                    }
+                  >
+                    {amount}
+                  </button>
+                ))}
               </div>
-            ) : null}
+              <Button
+                size="lg"
+                block
+                icon="calculator"
+                loading={calcBusy}
+                haptic={false}
+                onClick={() => void runCalc()}
+              >
+                Рассчитать
+              </Button>
+              <p className="px-1 text-xs leading-relaxed" style={{ color: 'var(--app-hint)' }}>
+                USD → EUR по расчётному курсу Visa, затем EUR → BYN по покупке Приорбанка по карте.
+              </p>
+            </Card>
+
+            {calcError ? <Notice tone="danger">{calcError}</Notice> : null}
 
             {calc?.ok ? (
-              <section
-                className="rounded-3xl px-4 py-4"
-                style={{ background: 'var(--app-surface)' }}
-              >
-                <div className="flex flex-col gap-2 text-sm">
-                  <div className="flex justify-between gap-3">
-                    <span style={{ color: 'var(--tg-hint)' }}>Visa USD→EUR</span>
-                    <span className="tabular-nums">
-                      {formatRate(calc.visa.rate)}
-                      {calc.visa.source === 'fallback' ? ' · запасной' : ''}
+              <Card className="animate-pop overflow-hidden" padded={false}>
+                <div
+                  className="px-5 pt-5 pb-4"
+                  style={{
+                    background:
+                      'linear-gradient(160deg, color-mix(in srgb, var(--accent) 18%, transparent), transparent)',
+                  }}
+                >
+                  <p
+                    className="text-[12px] font-bold tracking-wider uppercase"
+                    style={{ color: 'var(--accent)' }}
+                  >
+                    Получишь на карту
+                  </p>
+                  <p className="font-display tabular mt-1 text-[2.4rem] leading-none font-semibold">
+                    {formatMoney(calc.total, 2)}
+                    <span className="ml-1.5 text-lg" style={{ color: 'var(--app-hint)' }}>
+                      BYN
                     </span>
-                  </div>
-                  <div className="flex justify-between gap-3">
-                    <span style={{ color: 'var(--tg-hint)' }}>Сумма EUR</span>
-                    <span className="tabular-nums">
-                      {formatMoney(calc.eurAmount, 2)}
-                    </span>
-                  </div>
-                  <div className="flex justify-between gap-3">
-                    <span style={{ color: 'var(--tg-hint)' }}>
-                      Приорбанк EUR покупка
-                    </span>
-                    <span className="tabular-nums">
-                      {formatRate(calc.priorbank.eurBuy)}
-                    </span>
-                  </div>
-                  <div className="mt-2 flex justify-between gap-3 border-t pt-3 text-base font-semibold">
-                    <span>Итого</span>
-                    <span className="tabular-nums">
-                      {formatMoney(calc.total, 2)} BYN
-                    </span>
-                  </div>
+                  </p>
                 </div>
-              </section>
+                <div className="px-5 pb-3">
+                  {[
+                    {
+                      icon: 'swap' as const,
+                      label: 'Visa USD → EUR',
+                      value: `${formatRate(calc.visa.rate)}${calc.visa.source === 'fallback' ? ' · запасной' : ''}`,
+                    },
+                    {
+                      icon: 'wallet' as const,
+                      label: 'Сумма в EUR',
+                      value: `${formatMoney(calc.eurAmount, 2)} €`,
+                    },
+                    {
+                      icon: 'chart' as const,
+                      label: 'Приорбанк, покупка EUR',
+                      value: formatRate(calc.priorbank.eurBuy),
+                    },
+                  ].map((row) => (
+                    <div
+                      key={row.label}
+                      className="flex items-center gap-3 py-2.5"
+                      style={{ borderTop: '1px solid var(--app-border)' }}
+                    >
+                      <span style={{ color: 'var(--app-hint)' }}>
+                        <Icon name={row.icon} size={18} />
+                      </span>
+                      <span className="flex-1 text-sm" style={{ color: 'var(--app-hint)' }}>
+                        {row.label}
+                      </span>
+                      <span className="tabular text-sm font-semibold">{row.value}</span>
+                    </div>
+                  ))}
+                </div>
+              </Card>
             ) : null}
           </div>
         ) : null}
 
         {!loading && tab === 'alerts' ? (
-          <div className="flex flex-col gap-3">
-            <p className="px-1 text-sm" style={{ color: 'var(--tg-hint)' }}>
-              Включи валюту и задай планку на покупку. Когда покупка станет
-              равна или выше — бот начнёт писать каждую минуту.
-            </p>
-            {(data?.watches ?? [])
-              .filter((watch) => watch.side === 'buy')
-              .map((watch) => (
-                <section
-                  key={watch.key}
-                  className="rounded-3xl px-4 py-4"
-                  style={{ background: 'var(--app-surface)' }}
-                >
-                  <div className="flex items-start justify-between gap-3">
-                    <div>
-                      <div className="font-semibold">{watch.currency}</div>
-                      <div
-                        className="mt-1 text-xs"
-                        style={{ color: 'var(--tg-hint)' }}
-                      >
-                        Покупка сейчас: {formatRate(watch.value)} BYN
-                        {watch.mutedToday ? ' · пауза до завтра' : ''}
+          <div className="space-y-3">
+            <Notice>
+              Включи валюту и задай планку на покупку. Когда покупка станет равна или выше — бот
+              начнёт писать каждую минуту.
+            </Notice>
+            <div className="stagger space-y-3">
+              {(data?.watches ?? [])
+                .filter((watch) => watch.side === 'buy')
+                .map((watch) => {
+                  const meta = watch.currency === 'EUR' ? currencyMeta.eur : currencyMeta.usd;
+                  const reached =
+                    watch.threshold != null && watch.value != null && watch.value >= watch.threshold;
+                  const gap =
+                    watch.threshold != null && watch.value != null
+                      ? watch.threshold - watch.value
+                      : null;
+                  const draft = draftThresholds[watch.key] ?? '';
+                  const saved = watch.threshold == null ? '' : String(watch.threshold);
+                  return (
+                    <Card key={watch.key} className="p-5">
+                      <div className="flex items-center gap-3">
+                        <span
+                          className="font-display flex h-10 w-10 items-center justify-center rounded-full text-lg font-bold text-white"
+                          style={{ background: meta.tint }}
+                        >
+                          {meta.symbol}
+                        </span>
+                        <div className="min-w-0 flex-1">
+                          <p className="font-display text-[1.05rem] font-semibold">
+                            {watch.currency} · покупка
+                          </p>
+                          <p className="tabular text-[13px]" style={{ color: 'var(--app-hint)' }}>
+                            Сейчас {formatRate(watch.value)} BYN
+                          </p>
+                        </div>
+                        <Switch
+                          checked={watch.enabled}
+                          disabled={busyKey === watch.key}
+                          onChange={() => void toggleWatch(watch)}
+                          label={`Уведомления ${watch.currency}`}
+                        />
                       </div>
-                    </div>
-                    <button
-                      type="button"
-                      disabled={busyKey === watch.key}
-                      onClick={() => void toggleWatch(watch)}
-                      className="rounded-xl px-3 py-2 text-xs font-semibold"
-                      style={{
-                        background: watch.enabled
-                          ? 'var(--tg-button)'
-                          : 'var(--app-bg)',
-                        color: watch.enabled
-                          ? 'var(--tg-button-text)'
-                          : 'var(--tg-hint)',
-                      }}
-                    >
-                      {watch.enabled ? 'Вкл' : 'Выкл'}
-                    </button>
-                  </div>
-                  <div className="mt-3 flex gap-2">
-                    <input
-                      value={draftThresholds[watch.key] ?? ''}
-                      onChange={(event) =>
-                        setDraftThresholds((prev) => ({
-                          ...prev,
-                          [watch.key]: event.target.value,
-                        }))
-                      }
-                      inputMode="decimal"
-                      placeholder="Планка покупки, например 3.4"
-                      className="min-w-0 flex-1 rounded-2xl border-0 px-4 py-3 text-sm outline-none"
-                      style={{
-                        background: 'var(--app-bg)',
-                        color: 'var(--tg-text)',
-                      }}
-                    />
-                    <button
-                      type="button"
-                      disabled={busyKey === watch.key}
-                      onClick={() => void saveThreshold(watch)}
-                      className="rounded-2xl px-4 py-3 text-sm font-semibold"
-                      style={{
-                        background: 'var(--tg-button)',
-                        color: 'var(--tg-button-text)',
-                      }}
-                    >
-                      OK
-                    </button>
-                  </div>
-                </section>
-              ))}
+
+                      {watch.enabled ? (
+                        <div className="mt-3 flex flex-wrap gap-1.5">
+                          {reached ? (
+                            <Badge tone="success">
+                              <Icon name="check" size={12} strokeWidth={2.6} />
+                              планка достигнута
+                            </Badge>
+                          ) : gap != null ? (
+                            <Badge>
+                              <span className="tabular">до планки {formatRate(gap)}</span>
+                            </Badge>
+                          ) : (
+                            <Badge tone="warning">планка не задана</Badge>
+                          )}
+                          {watch.mutedToday ? <Badge tone="neutral">пауза до завтра</Badge> : null}
+                        </div>
+                      ) : null}
+
+                      <div className="mt-4 flex items-end gap-2">
+                        <TextField
+                          className="min-w-0 flex-1"
+                          label="Планка покупки"
+                          value={draft}
+                          onChange={(event) =>
+                            setDraftThresholds((prev) => ({
+                              ...prev,
+                              [watch.key]: event.target.value,
+                            }))
+                          }
+                          inputMode="decimal"
+                          placeholder="например 3.4"
+                          suffix="BYN"
+                        />
+                        <Button
+                          className="h-12"
+                          disabled={draft.trim() === saved}
+                          loading={busyKey === watch.key}
+                          haptic={false}
+                          onClick={() => void saveThreshold(watch)}
+                        >
+                          Сохранить
+                        </Button>
+                      </div>
+                    </Card>
+                  );
+                })}
+            </div>
           </div>
         ) : null}
       </Shell>

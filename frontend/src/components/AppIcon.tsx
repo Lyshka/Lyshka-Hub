@@ -3,7 +3,7 @@ type AppIconProps = {
   className?: string;
 };
 
-export function AppIcon({ slug, className = 'h-9 w-9' }: AppIconProps) {
+export function AppIcon({ slug, className = 'h-[56%] w-[56%]' }: AppIconProps) {
   if (slug === 'meds') {
     return (
       <svg
@@ -198,4 +198,35 @@ export function appAccent(slug: string, fallback: string) {
     to: fallback,
     glow: 'rgba(0,0,0,0.2)',
   };
+}
+
+export function AppIconTile({
+  slug,
+  color = '#0f766e',
+  size = 52,
+}: {
+  slug: string;
+  color?: string;
+  size?: number;
+}) {
+  const accent = appAccent(slug, color);
+  const radius = Math.round(size * 0.32);
+  return (
+    <span
+      className="relative flex items-center justify-center text-white"
+      style={{
+        width: size,
+        height: size,
+        borderRadius: radius,
+        background: `linear-gradient(145deg, ${accent.from} 0%, ${accent.to} 100%)`,
+        boxShadow: `0 10px 22px -6px ${accent.glow}, inset 0 1px 0 rgba(255,255,255,0.35)`,
+      }}
+    >
+      <span
+        className="pointer-events-none absolute inset-0 bg-gradient-to-b from-white/25 to-transparent"
+        style={{ borderRadius: radius }}
+      />
+      <AppIcon slug={slug} className="relative h-[56%] w-[56%]" />
+    </span>
+  );
 }

@@ -1,66 +1,131 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
-import { api, type Intake, type Medication } from '../api/client';
-import { CustomCheckbox } from '../components/CustomCheckbox';
-import { DayRangeFilter } from '../components/DayRangeFilter';
-import { CustomSelect } from '../components/CustomSelect';
+import { api, type Intake } from '../api/client';
+import { CustomDateField } from '../components/CustomDateField';
+import { Sheet, useFeedback } from '../components/feedback';
+import { Icon } from '../components/Icon';
+import {
+  Badge,
+  Button,
+  Card,
+  EmptyState,
+  LoadingCards,
+  Notice,
+  Segmented,
+  pluralRu,
+} from '../components/ui';
 import { useTelegram } from '../telegram/TelegramProvider';
+import { formatNumber } from '../lib/format';
+import type { MedsData } from './MedsApp';
+
+type Mode = 'active' | 'trash';
 
 function formatTime(value: string) {
-  return new Intl.DateTimeFormat('ru-RU', {
-    hour: '2-digit',
-    minute: '2-digit',
-  }).format(new Date(value));
+  return new Intl.DateTimeFormat('ru-RU', { hour: '2-digit', minute: '2-digit' }).format(
+    new Date(value),
+  );
 }
 
 function dayKey(value: string | Date) {
   const date = value instanceof Date ? value : new Date(value);
-  const year = date.getFullYear();
-  const month = String(date.getMonth() + 1).padStart(2, '0');
-  const day = String(date.getDate()).padStart(2, '0');
-  return `${year}-${month}-${day}`;
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+}
+
+function shiftDays(days: number) {
+  const date = new Date();
+  date.setDate(date.getDate() + days);
+  return dayKey(date);
 }
 
 function formatDayTitle(key: string) {
-  const date = new Date(`${key}T12:00:00`);
-  const today = dayKey(new Date());
-  const yesterdayDate = new Date();
-  yesterdayDate.setDate(yesterdayDate.getDate() - 1);
-  const yesterday = dayKey(yesterdayDate);
-
-  if (key === today) {
+  if (key === dayKey(new Date())) {
     return 'Сегодня';
   }
-  if (key === yesterday) {
+  if (key === shiftDays(-1)) {
     return 'Вчера';
   }
-
   return new Intl.DateTimeFormat('ru-RU', {
-    weekday: 'short',
+    weekday: 'long',
     day: 'numeric',
     month: 'long',
-  }).format(date);
+  }).format(new Date(`${key}T12:00:00`));
 }
 
-export function HistoryScreen() {
-  const { initData, haptic } = useTelegram();
+function formatShortDate(value: string) {
+  const [y, m, d] = value.split('-');
+  return `${d}.${m}${y === String(new Date().getFullYear()) ? '' : `.${y.slice(2)}`}`;
+}
+
+function periodLabel(from: string, to: string) {
+  if (!from && !to) {
+    return 'За всё время';
+  }
+  if (from && to) {
+    return from === to ? formatShortDate(from) : `${formatShortDate(from)} – ${formatShortDate(to)}`;
+  }
+  return from ? `с ${formatShortDate(from)}` : `по ${formatShortDate(to)}`;
+}
+
+const presets = [
+  { label: 'Сегодня', from: () => shiftDays(0), to: () => shiftDays(0) },
+  { label: '7 дней', from: () => shiftDays(-6), to: () => shiftDays(0) },
+  { label: '30 дней', from: () => shiftDays(-29), to: () => shiftDays(0) },
+  { label: 'Всё время', from: () => '', to: () => '' },
+];
+
+function Chip({
+  active,
+  children,
+  onClick,
+  icon,
+}: {
+  active?: boolean;
+  children: ReactNode;
+  onClick: () => void;
+  icon?: 'calendar' | 'chevron-down';
+}) {
+  const { haptic } = useTelegram();
+  return (
+    <button
+      type="button"
+      onClick={() => {
+        haptic('selection');
+        onClick();
+      }}
+      className="pressable inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full px-3.5 text-[13px] font-semibold"
+      style={
+        active
+          ? { background: 'var(--accent)', color: 'var(--accent-contrast)' }
+          : {
+              background: 'var(--glass-bg)',
+              color: 'var(--app-text)',
+              boxShadow: 'inset 0 0 0 1px var(--glass-border)',
+              backdropFilter: 'blur(16px)',
+            }
+      }
+    >
+      {icon === 'calendar' ? <Icon name="calendar" size={15} strokeWidth={2.2} /> : null}
+      {children}
+      {icon === 'chevron-down' ? <Icon name="chevron-down" size={14} strokeWidth={2.4} /> : null}
+    </button>
+  );
+}
+
+export function HistoryScreen({ meds }: { meds: MedsData }) {
+  const { initData } = useTelegram();
+  const { toast, confirm } = useFeedback();
   const [items, setItems] = useState<Intake[]>([]);
-  const [meds, setMeds] = useState<Medication[]>([]);
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
   const [medicationId, setMedicationId] = useState('');
-  const [showDeleted, setShowDeleted] = useState(false);
+  const [mode, setMode] = useState<Mode>('active');
   const [error, setError] = useState<string | null>(null);
-  const [status, setStatus] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
-  const [busy, setBusy] = useState(false);
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const [periodOpen, setPeriodOpen] = useState(false);
+  const [draftFrom, setDraftFrom] = useState('');
+  const [draftTo, setDraftTo] = useState('');
 
-  const medOptions = useMemo(
-    () => [
-      { id: '', label: 'Все препараты' },
-      ...meds.map((med) => ({ id: med.id, label: med.name })),
-    ],
-    [meds],
-  );
+  const medications = meds.data?.medications ?? [];
 
   const groupedDays = useMemo(() => {
     const map = new Map<string, Intake[]>();
@@ -70,13 +135,11 @@ export function HistoryScreen() {
       list.push(item);
       map.set(key, list);
     }
-
     return Array.from(map.entries()).map(([key, dayItems]) => ({
       key,
       title: formatDayTitle(key),
-      items: dayItems.sort(
-        (a, b) => new Date(b.takenAt).getTime() - new Date(a.takenAt).getTime(),
-      ),
+      totalMg: dayItems.reduce((sum, item) => sum + item.totalMg, 0),
+      items: dayItems.sort((a, b) => new Date(b.takenAt).getTime() - new Date(a.takenAt).getTime()),
     }));
   }, [items]);
 
@@ -84,322 +147,298 @@ export function HistoryScreen() {
     setLoading(true);
     setError(null);
     try {
-      const [data, overview] = await Promise.all([
-        api.history(initData, {
-          from: from || undefined,
-          to: to || undefined,
-          medicationId: medicationId || undefined,
-          onlyDeleted: showDeleted || undefined,
-        }),
-        api.overview(initData),
-      ]);
+      const data = await api.history(initData, {
+        from: from || undefined,
+        to: to || undefined,
+        medicationId: medicationId || undefined,
+        onlyDeleted: mode === 'trash' || undefined,
+      });
       setItems(data);
-      setMeds(overview.medications);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Ошибка загрузки');
     } finally {
       setLoading(false);
     }
-  }, [initData, from, to, medicationId, showDeleted]);
+  }, [initData, from, to, medicationId, mode]);
 
   useEffect(() => {
     void load();
   }, [load]);
 
-  async function removeOne(id: string) {
-    setBusy(true);
-    setStatus(null);
-    haptic('medium');
+  async function removeOne(item: Intake) {
+    setBusyId(item.id);
     try {
-      await api.deleteIntake(initData, id);
-      setStatus('Запись скрыта. Можно вернуть во вкладке удалённых.');
-      await load();
+      await api.deleteIntake(initData, item.id);
+      setItems((prev) => prev.filter((i) => i.id !== item.id));
+      void meds.reload();
+      toast({
+        text: 'Запись перемещена в корзину',
+        action: {
+          label: 'Вернуть',
+          onClick: () => {
+            void api
+              .restoreIntake(initData, item.id)
+              .then(() => Promise.all([load(), meds.reload()]))
+              .catch((err: Error) => toast({ text: err.message, tone: 'danger' }));
+          },
+        },
+      });
     } catch (err) {
-      setStatus(err instanceof Error ? err.message : 'Ошибка удаления');
+      toast({ text: err instanceof Error ? err.message : 'Ошибка удаления', tone: 'danger' });
     } finally {
-      setBusy(false);
+      setBusyId(null);
     }
   }
 
-  async function restoreOne(id: string) {
-    setBusy(true);
-    setStatus(null);
-    haptic('medium');
+  async function restoreOne(item: Intake) {
+    setBusyId(item.id);
     try {
-      await api.restoreIntake(initData, id);
-      setStatus('Запись восстановлена');
-      await load();
+      await api.restoreIntake(initData, item.id);
+      setItems((prev) => prev.filter((i) => i.id !== item.id));
+      void meds.reload();
+      toast({ text: 'Запись восстановлена', tone: 'success' });
     } catch (err) {
-      setStatus(err instanceof Error ? err.message : 'Ошибка восстановления');
+      toast({ text: err instanceof Error ? err.message : 'Ошибка восстановления', tone: 'danger' });
     } finally {
-      setBusy(false);
+      setBusyId(null);
     }
   }
 
   async function clearPeriod() {
-    if (!from && !to) {
-      setStatus('Укажи период (от и/или до)');
+    const ok = await confirm({
+      title: 'Удалить записи за период?',
+      text: `${periodLabel(from, to)}: ${items.length} ${pluralRu(items.length, 'запись', 'записи', 'записей')}. Их можно будет вернуть из корзины.`,
+      confirmLabel: 'В корзину',
+      danger: true,
+    });
+    if (!ok) {
       return;
     }
-    setBusy(true);
-    setStatus(null);
-    haptic('heavy');
+    setBusyId('bulk');
     try {
-      const result = await api.clearHistory(initData, {
-        from: from || undefined,
-        to: to || undefined,
-      });
-      setStatus(`Скрыто записей за период: ${result.deleted}`);
-      await load();
+      const result = await api.clearHistory(initData, { from: from || undefined, to: to || undefined });
+      toast({ text: `В корзину: ${result.deleted}`, tone: 'success' });
+      await Promise.all([load(), meds.reload()]);
     } catch (err) {
-      setStatus(err instanceof Error ? err.message : 'Ошибка очистки');
+      toast({ text: err instanceof Error ? err.message : 'Ошибка очистки', tone: 'danger' });
     } finally {
-      setBusy(false);
+      setBusyId(null);
     }
   }
 
   async function purgeDeleted() {
-    setBusy(true);
-    setStatus(null);
-    haptic('heavy');
+    const ok = await confirm({
+      title: 'Очистить корзину?',
+      text: 'Все записи из корзины удалятся навсегда. Это действие нельзя отменить.',
+      confirmLabel: 'Удалить навсегда',
+      danger: true,
+    });
+    if (!ok) {
+      return;
+    }
+    setBusyId('bulk');
     try {
       const result = await api.purgeDeleted(initData);
-      setStatus(`Окончательно удалено: ${result.deleted}`);
       setItems([]);
+      toast({ text: `Удалено навсегда: ${result.deleted}`, tone: 'success' });
     } catch (err) {
-      setStatus(err instanceof Error ? err.message : 'Ошибка очистки');
+      toast({ text: err instanceof Error ? err.message : 'Ошибка очистки', tone: 'danger' });
     } finally {
-      setBusy(false);
+      setBusyId(null);
     }
   }
 
-  function resetFilter() {
-    setFrom('');
-    setTo('');
-    setMedicationId('');
-  }
+  const hasPeriod = Boolean(from || to);
 
   return (
     <div className="space-y-4">
-      <div>
-        <h1 className="font-display text-2xl font-semibold">История приёма</h1>
-        <p className="mt-2 text-sm" style={{ color: 'var(--tg-hint)' }}>
-          Фильтры по дате и препарату, мягкое удаление.
-        </p>
-      </div>
+      <Segmented
+        options={[
+          { id: 'active', label: 'Приёмы' },
+          { id: 'trash', label: 'Корзина' },
+        ]}
+        value={mode}
+        onChange={setMode}
+      />
 
-      <DayRangeFilter
-        from={from}
-        to={to}
-        onFromChange={setFrom}
-        onToChange={setTo}
-        onApply={() => void load()}
-        onReset={resetFilter}
-        disabled={busy}
-      >
-        <CustomSelect
-          label="Препарат"
-          options={medOptions}
-          value={medicationId}
-          onChange={setMedicationId}
-        />
-        <CustomCheckbox
-          checked={showDeleted}
-          onChange={setShowDeleted}
-          label="Показать удалённые"
-        />
-      </DayRangeFilter>
-
-      {!showDeleted ? (
-        <section
-          className="space-y-2 rounded-3xl px-5 py-4"
-          style={{ background: 'color-mix(in srgb, var(--app-surface-muted) 50%, var(--app-surface))', boxShadow: 'inset 0 0 0 1px var(--app-border)' }}
-        >
-          <p className="text-sm font-medium">Удаление за период</p>
-          <ActionButton disabled={busy} onClick={() => void clearPeriod()} danger>
-            Удалить за период
-          </ActionButton>
-        </section>
-      ) : (
-        <section
-          className="space-y-2 rounded-3xl px-5 py-4"
-          style={{ background: 'color-mix(in srgb, var(--app-surface-muted) 50%, var(--app-surface))', boxShadow: 'inset 0 0 0 1px var(--app-border)' }}
-        >
-          <p className="text-sm font-medium">Окончательное удаление</p>
-          <p className="text-sm" style={{ color: 'var(--tg-hint)' }}>
-            Удалит все записи из корзины без восстановления.
-          </p>
-          <ActionButton disabled={busy} onClick={() => void purgeDeleted()} danger>
-            Почистить удалённые
-          </ActionButton>
-        </section>
-      )}
-
-      {status ? (
-        <p
-          className="rounded-2xl px-4 py-3 text-sm"
-          style={{
-            background: 'color-mix(in srgb, var(--tg-button) 14%, transparent)',
+      <div className="no-scrollbar -mx-4 flex gap-2 overflow-x-auto px-4 pb-1">
+        <Chip
+          active={hasPeriod}
+          icon="calendar"
+          onClick={() => {
+            setDraftFrom(from);
+            setDraftTo(to);
+            setPeriodOpen(true);
           }}
         >
-          {status}
-        </p>
-      ) : null}
+          {periodLabel(from, to)}
+        </Chip>
+        <Chip active={!medicationId} onClick={() => setMedicationId('')}>
+          Все препараты
+        </Chip>
+        {medications.map((med) => (
+          <Chip
+            key={med.id}
+            active={medicationId === med.id}
+            onClick={() => setMedicationId(medicationId === med.id ? '' : med.id)}
+          >
+            {med.name}
+          </Chip>
+        ))}
+      </div>
 
-      {loading ? (
-        <div className="text-sm" style={{ color: 'var(--tg-hint)' }}>
-          Загрузка истории...
-        </div>
-      ) : null}
+      {error ? <Notice tone="danger">{error}</Notice> : null}
 
-      {error ? (
-        <div
-          className="rounded-3xl px-5 py-5"
-          style={{ background: 'color-mix(in srgb, var(--app-surface-muted) 50%, var(--app-surface))', boxShadow: 'inset 0 0 0 1px var(--app-border)' }}
-        >
-          {error}
-        </div>
-      ) : null}
+      {loading && items.length === 0 ? <LoadingCards count={3} height={120} /> : null}
 
       {!loading && !error && items.length === 0 ? (
-        <p className="text-sm" style={{ color: 'var(--tg-hint)' }}>
-          {showDeleted
-            ? 'Удалённых записей нет.'
-            : 'Записей нет. Измени фильтр или отметь приём на главной.'}
-        </p>
+        <EmptyState
+          icon={mode === 'trash' ? 'trash' : 'history'}
+          title={mode === 'trash' ? 'Корзина пуста' : 'Записей нет'}
+          text={
+            mode === 'trash'
+              ? 'Сюда попадают удалённые приёмы — их можно вернуть.'
+              : hasPeriod || medicationId
+                ? 'Попробуй изменить период или препарат.'
+                : 'Отмечай приёмы на вкладке «Сегодня» — они появятся здесь.'
+          }
+        />
       ) : null}
 
-      {!loading && groupedDays.length > 0 ? (
-        <div className="space-y-4">
-          {groupedDays.map((group) => (
-            <section
-              key={group.key}
-              className="overflow-hidden rounded-3xl"
-              style={{ background: 'color-mix(in srgb, var(--app-surface-muted) 50%, var(--app-surface))', boxShadow: 'inset 0 0 0 1px var(--app-border)' }}
+      {items.length > 0 ? (
+        <div className="flex items-center justify-between gap-3 px-1">
+          <p className="text-[13px] font-semibold" style={{ color: 'var(--app-hint)' }}>
+            {items.length} {pluralRu(items.length, 'запись', 'записи', 'записей')}
+            {loading ? ' · обновляю…' : ''}
+          </p>
+          {mode === 'trash' ? (
+            <Button
+              size="sm"
+              variant="danger"
+              icon="trash"
+              loading={busyId === 'bulk'}
+              onClick={() => void purgeDeleted()}
             >
-              <div
-                className="flex items-center justify-between px-5 py-3"
-                style={{
-                  borderBottom:
-                    '1px solid color-mix(in srgb, var(--tg-hint) 18%, transparent)',
-                }}
-              >
-                <h2 className="font-display text-base font-semibold capitalize">
+              Очистить корзину
+            </Button>
+          ) : hasPeriod ? (
+            <Button
+              size="sm"
+              variant="danger"
+              icon="trash"
+              loading={busyId === 'bulk'}
+              onClick={() => void clearPeriod()}
+            >
+              Удалить за период
+            </Button>
+          ) : null}
+        </div>
+      ) : null}
+
+      {groupedDays.length > 0 ? (
+        <div className="stagger space-y-4">
+          {groupedDays.map((group) => (
+            <Card key={group.key} padded={false} className="overflow-hidden">
+              <div className="flex items-center justify-between px-4 pt-3.5 pb-2">
+                <h2 className="font-display text-[15px] font-semibold first-letter:uppercase">
                   {group.title}
                 </h2>
-                <span className="text-xs font-medium" style={{ color: 'var(--tg-hint)' }}>
-                  {group.items.length}{' '}
-                  {group.items.length === 1
-                    ? 'запись'
-                    : group.items.length < 5
-                      ? 'записи'
-                      : 'записей'}
+                <span className="tabular text-xs font-semibold" style={{ color: 'var(--app-hint)' }}>
+                  {group.items.length} {pluralRu(group.items.length, 'приём', 'приёма', 'приёмов')}
                 </span>
               </div>
-
-              <div className="divide-y" style={{ borderColor: 'color-mix(in srgb, var(--tg-hint) 14%, transparent)' }}>
-                {group.items.map((item) => (
-                  <article
-                    key={item.id}
-                    className="px-5 py-4"
-                    style={{ opacity: item.isDeleted ? 0.72 : 1 }}
+              {group.items.map((item) => (
+                <div
+                  key={item.id}
+                  className="flex items-center gap-3 px-4 py-3"
+                  style={{ borderTop: '1px solid var(--app-border)' }}
+                >
+                  <span
+                    className="tabular flex h-10 w-14 shrink-0 items-center justify-center rounded-xl text-[13px] font-bold"
+                    style={{
+                      background: 'color-mix(in srgb, var(--accent) 12%, transparent)',
+                      color: 'var(--accent)',
+                    }}
                   >
-                    <div className="flex items-start justify-between gap-3">
-                      <div>
-                        <div className="flex items-center gap-2">
-                          <h3 className="font-medium">{item.medicationName}</h3>
-                          <span
-                            className="rounded-lg px-2 py-0.5 text-xs font-semibold"
-                            style={{
-                              background:
-                                'color-mix(in srgb, var(--tg-button) 12%, transparent)',
-                              color: 'var(--tg-button)',
-                            }}
-                          >
-                            {formatTime(item.takenAt)}
-                          </span>
-                        </div>
-                        <p className="mt-1 text-sm" style={{ color: 'var(--tg-hint)' }}>
-                          {item.tabletsCount} шт × {item.mgPerTablet} мг ·{' '}
-                          {item.totalMg} мг
-                          {item.isDeleted ? ' · удалено' : ''}
-                        </p>
-                      </div>
-                      {item.isDeleted ? (
-                        <button
-                          type="button"
-                          disabled={busy}
-                          onClick={() => void restoreOne(item.id)}
-                          className="shrink-0 rounded-xl px-3 py-2 text-sm font-medium disabled:opacity-50"
-                          style={{
-                            background: 'var(--tg-button)',
-                            color: 'var(--tg-button-text)',
-                          }}
-                        >
-                          Вернуть
-                        </button>
-                      ) : (
-                        <button
-                          type="button"
-                          disabled={busy}
-                          onClick={() => void removeOne(item.id)}
-                          className="shrink-0 rounded-xl px-3 py-2 text-sm font-medium disabled:opacity-50"
-                          style={{
-                            background:
-                              'color-mix(in srgb, var(--app-danger) 16%, transparent)',
-                            color: 'var(--app-danger)',
-                          }}
-                        >
-                          Удалить
-                        </button>
-                      )}
-                    </div>
-                  </article>
-                ))}
-              </div>
-            </section>
+                    {formatTime(item.takenAt)}
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <p className="flex items-center gap-1.5 truncate text-[15px] font-semibold">
+                      <span className="truncate">{item.medicationName}</span>
+                      {item.medicationRemoved ? <Badge tone="neutral">удалён</Badge> : null}
+                    </p>
+                    <p className="tabular truncate text-[13px]" style={{ color: 'var(--app-hint)' }}>
+                      {formatNumber(item.tabletsCount)} шт × {formatNumber(item.mgPerTablet)} мг ·{' '}
+                      {formatNumber(item.totalMg)} мг
+                    </p>
+                  </div>
+                  {mode === 'trash' ? (
+                    <Button
+                      size="sm"
+                      variant="tinted"
+                      icon="undo"
+                      loading={busyId === item.id}
+                      onClick={() => void restoreOne(item)}
+                    >
+                      Вернуть
+                    </Button>
+                  ) : (
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      iconOnly
+                      icon="trash"
+                      loading={busyId === item.id}
+                      onClick={() => void removeOne(item)}
+                      aria-label="Удалить запись"
+                      style={{ color: 'var(--app-hint)' }}
+                    />
+                  )}
+                </div>
+              ))}
+            </Card>
           ))}
         </div>
       ) : null}
-    </div>
-  );
-}
 
-function ActionButton({
-  children,
-  onClick,
-  disabled,
-  secondary,
-  danger,
-  fullWidth,
-}: {
-  children: ReactNode;
-  onClick: () => void;
-  disabled?: boolean;
-  secondary?: boolean;
-  danger?: boolean;
-  fullWidth?: boolean;
-}) {
-  return (
-    <button
-      type="button"
-      disabled={disabled}
-      onClick={onClick}
-      className={`rounded-xl px-3 py-2.5 text-sm font-medium disabled:opacity-50 ${fullWidth ? 'w-full' : ''}`}
-      style={{
-        background: danger
-          ? 'color-mix(in srgb, var(--app-danger) 16%, transparent)'
-          : secondary
-            ? 'color-mix(in srgb, var(--tg-hint) 14%, transparent)'
-            : 'var(--tg-button)',
-        color: danger
-          ? 'var(--app-danger)'
-          : secondary
-            ? 'var(--tg-text)'
-            : 'var(--tg-button-text)',
-      }}
-    >
-      {children}
-    </button>
+      <Sheet open={periodOpen} onClose={() => setPeriodOpen(false)} title="Период">
+        <div className="space-y-4 pb-1">
+          <div className="grid grid-cols-2 gap-2">
+            {presets.map((preset) => {
+              const active = draftFrom === preset.from() && draftTo === preset.to();
+              return (
+                <Button
+                  key={preset.label}
+                  variant={active ? 'tinted' : 'secondary'}
+                  haptic="selection"
+                  onClick={() => {
+                    setDraftFrom(preset.from());
+                    setDraftTo(preset.to());
+                  }}
+                >
+                  {preset.label}
+                </Button>
+              );
+            })}
+          </div>
+          <div className="grid grid-cols-2 gap-2">
+            <CustomDateField label="С" value={draftFrom} onChange={setDraftFrom} />
+            <CustomDateField label="По" value={draftTo} onChange={setDraftTo} />
+          </div>
+          <Button
+            size="lg"
+            block
+            icon="check"
+            onClick={() => {
+              setFrom(draftFrom);
+              setTo(draftTo);
+              setPeriodOpen(false);
+            }}
+          >
+            Показать
+          </Button>
+        </div>
+      </Sheet>
+    </div>
   );
 }

@@ -96,15 +96,16 @@ model Medication {
 model MedicationIntake {
   id           String     @id @default(cuid())
   userId       BigInt
-  medicationId String
-  takenAt      DateTime   @default(now())
-  tabletsCount Float
-  mgPerTablet  Float
-  totalMg      Float
-  note         String?
-  deletedAt    DateTime?
-  user         User       @relation(fields: [userId], references: [id], onDelete: Cascade)
-  medication   Medication @relation(fields: [medicationId], references: [id], onDelete: Cascade)
+  medicationId   String?
+  medicationName String      @default("")
+  takenAt        DateTime    @default(now())
+  tabletsCount   Float
+  mgPerTablet    Float
+  totalMg        Float
+  note           String?
+  deletedAt      DateTime?
+  user           User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  medication     Medication? @relation(fields: [medicationId], references: [id], onDelete: SetNull)
 
   @@index([userId, takenAt])
   @@index([medicationId, takenAt])

@@ -110,6 +110,12 @@ export class MedsController {
     return this.medsService.update(session.user.id, id, dto);
   }
 
+  @Post(':id/delete')
+  async remove(@Param('id') id: string, @Body() dto: InitDataDto) {
+    const session = await this.session(dto.initData);
+    return this.medsService.remove(session.user.id, id);
+  }
+
   @Post(':id/take')
   async take(@Param('id') id: string, @Body() dto: TakeMedicationDto) {
     const session = await this.session(dto.initData);

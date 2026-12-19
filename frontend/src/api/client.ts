@@ -45,8 +45,9 @@ export type Medication = {
 
 export type Intake = {
   id: string;
-  medicationId: string;
-  medicationName?: string;
+  medicationId: string | null;
+  medicationName: string;
+  medicationRemoved: boolean;
   takenAt: string;
   tabletsCount: number;
   mgPerTablet: number;
@@ -490,6 +491,11 @@ export const api = {
     request<Medication>('/api/meds', {
       method: 'POST',
       body: JSON.stringify({ initData, ...data }),
+    }),
+  deleteMed: (initData: string, id: string) =>
+    request<{ ok: boolean; id: string }>(`/api/meds/${id}/delete`, {
+      method: 'POST',
+      body: JSON.stringify({ initData }),
     }),
   updateMed: (
     initData: string,

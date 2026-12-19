@@ -40,19 +40,22 @@ function serializeMedication(
 function serializeIntake(intake: {
   id: string;
   userId: bigint;
-  medicationId: string;
+  medicationId: string | null;
+  medicationName?: string;
   takenAt: Date;
   tabletsCount: number;
   mgPerTablet: number;
   totalMg: number;
   note: string | null;
   deletedAt?: Date | null;
-  medication?: { name: string };
+  medication?: { name: string } | null;
 }) {
   return {
     id: intake.id,
     medicationId: intake.medicationId,
-    medicationName: intake.medication?.name,
+    medicationName:
+      intake.medication?.name || intake.medicationName || 'Удалённый препарат',
+    medicationRemoved: !intake.medicationId,
     takenAt: intake.takenAt.toISOString(),
     tabletsCount: intake.tabletsCount,
     mgPerTablet: intake.mgPerTablet,

@@ -40,59 +40,33 @@ function isDarkTheme(bg?: string): boolean {
   return luminance(rgb) < 0.45;
 }
 
-const LIGHT = {
-  appBg: '#dfe6ee',
-  appSurface: '#ffffff',
-  appSurfaceMuted: '#c5d0dc',
-  appBorder: 'rgba(15, 23, 42, 0.14)',
-  text: '#0f172a',
-  hint: '#5f6f82',
-  button: '#1f6f5b',
-  buttonText: '#ffffff',
-};
+const BG = {
+  light: '#eef2f7',
+  dark: '#080b11',
+} as const;
 
-const DARK = {
-  appBg: '#0c1016',
-  appSurface: '#171d27',
-  appSurfaceMuted: '#252f3d',
-  appBorder: 'rgba(255, 255, 255, 0.12)',
-  text: '#e8eef5',
-  hint: '#93a1b3',
-  button: '#2dd4bf',
-  buttonText: '#052e24',
-};
+function prefersDark(): boolean {
+  try {
+    return window.matchMedia?.('(prefers-color-scheme: dark)').matches ?? false;
+  } catch {
+    return false;
+  }
+}
 
 export function applyAppTheme(params: { bg_color?: string } = {}) {
-  const dark = isDarkTheme(params.bg_color);
-  const base = dark ? DARK : LIGHT;
+  const dark = params.bg_color ? isDarkTheme(params.bg_color) : prefersDark();
   const root = document.documentElement;
+  const bg = dark ? BG.dark : BG.light;
 
   root.dataset.theme = dark ? 'dark' : 'light';
-
-  const style = root.style;
-  style.setProperty('--app-bg', base.appBg);
-  style.setProperty('--app-surface', base.appSurface);
-  style.setProperty('--app-surface-muted', base.appSurfaceMuted);
-  style.setProperty('--app-border', base.appBorder);
-  style.setProperty('--app-text', base.text);
-  style.setProperty('--app-hint', base.hint);
-
-  style.setProperty('--app-danger', dark ? '#fca5a5' : '#9f1239');
-  style.setProperty('--app-link', base.button);
-
-  style.setProperty('--tg-bg', base.appBg);
-  style.setProperty('--tg-secondary', base.appSurfaceMuted);
-  style.setProperty('--tg-section', base.appSurface);
-  style.setProperty('--tg-header', base.appBg);
-  style.setProperty('--tg-text', base.text);
-  style.setProperty('--tg-hint', base.hint);
-  style.setProperty('--tg-link', base.button);
-  style.setProperty('--tg-button', base.button);
-  style.setProperty('--tg-button-text', base.buttonText);
+  document
+    .querySelector('meta[name="theme-color"]')
+    ?.setAttribute('content', bg);
 
   try {
-    WebApp.setBackgroundColor?.(base.appBg as `#${string}`);
-    WebApp.setHeaderColor?.(base.appBg as `#${string}`);
+    WebApp.setBackgroundColor?.(bg as `#${string}`);
+    WebApp.setHeaderColor?.(bg as `#${string}`);
+    WebApp.setBottomBarColor?.(bg as `#${string}`);
   } catch {
     //
   }

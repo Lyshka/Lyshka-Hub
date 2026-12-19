@@ -1,7 +1,21 @@
 import { useCallback, useEffect, useState } from 'react';
 import { api, type CatFeed, type CatPost } from '../api/client';
+import { AppIconTile } from '../components/AppIcon';
 import { DayRangeFilter } from '../components/DayRangeFilter';
-import { Shell } from '../components/Shell';
+import { Sheet, useFeedback } from '../components/feedback';
+import { Icon } from '../components/Icon';
+import { Shell, type ShellTab } from '../components/Shell';
+import {
+  Badge,
+  Button,
+  Card,
+  EmptyState,
+  FieldLabel,
+  Notice,
+  PageHeader,
+  SectionHeader,
+  Skeleton,
+} from '../components/ui';
 import { useTelegram } from '../telegram/TelegramProvider';
 
 type CatsAppProps = {
@@ -10,17 +24,17 @@ type CatsAppProps = {
 
 type Tab = 'home' | 'history';
 
-const catsTabs = [
-  { id: 'home' as const, label: 'Сегодня' },
-  { id: 'history' as const, label: 'История' },
+const catsTabs: ShellTab<Tab>[] = [
+  { id: 'home', label: 'Сегодня', icon: 'heart' },
+  { id: 'history', label: 'Галерея', icon: 'image' },
 ];
 
-function formatDate(value: string) {
+function formatDate(value: string, withYear = true) {
   const [y, m, d] = value.split('-').map(Number);
   return new Date(Date.UTC(y, m - 1, d)).toLocaleDateString('ru-RU', {
     day: 'numeric',
     month: 'long',
-    year: 'numeric',
+    ...(withYear ? { year: 'numeric' } : {}),
     timeZone: 'UTC',
   });
 }
@@ -29,8 +43,26 @@ function formatTime(hour: number, minute: number) {
   return `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`;
 }
 
+function CatImage({ src, alt, className }: { src: string; alt: string; className?: string }) {
+  const [loaded, setLoaded] = useState(false);
+  return (
+    <div className={`relative overflow-hidden ${className ?? ''}`}>
+      {!loaded ? <Skeleton className="absolute inset-0 rounded-none" /> : null}
+      <img
+        src={src}
+        alt={alt}
+        loading="lazy"
+        onLoad={() => setLoaded(true)}
+        className="h-full w-full object-cover transition-opacity duration-500"
+        style={{ opacity: loaded ? 1 : 0 }}
+      />
+    </div>
+  );
+}
+
 export function CatsApp({ onBack }: CatsAppProps) {
-  const { initData, haptic, isAdmin } = useTelegram();
+  const { initData, isAdmin } = useTelegram();
+  const { toast } = useFeedback();
   const [feed, setFeed] = useState<CatFeed | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [tab, setTab] = useState<Tab>('home');
@@ -39,8 +71,8 @@ export function CatsApp({ onBack }: CatsAppProps) {
   const [appliedFrom, setAppliedFrom] = useState('');
   const [appliedTo, setAppliedTo] = useState('');
   const [timeValue, setTimeValue] = useState('06:00');
-  const [timeStatus, setTimeStatus] = useState<string | null>(null);
   const [timeBusy, setTimeBusy] = useState(false);
+  const [opened, setOpened] = useState<CatPost | null>(null);
 
   const loadFeed = useCallback(
     async (filters?: { from?: string; to?: string }) => {
@@ -55,12 +87,11 @@ export function CatsApp({ onBack }: CatsAppProps) {
 
   useEffect(() => {
     let alive = true;
-    loadFeed()
-      .catch((err: Error) => {
-        if (alive) {
-          setError(err.message);
-        }
-      });
+    loadFeed().catch((err: Error) => {
+      if (alive) {
+        setError(err.message);
+      }
+    });
     return () => {
       alive = false;
     };
@@ -89,158 +120,139 @@ export function CatsApp({ onBack }: CatsAppProps) {
     const hour = Number(hourPart);
     const minute = Number(minutePart);
     if (!Number.isFinite(hour) || !Number.isFinite(minute)) {
-      setTimeStatus('Некорректное время');
+      toast({ text: 'Некорректное время', tone: 'danger' });
       return;
     }
 
     setTimeBusy(true);
-    setTimeStatus(null);
-    haptic('medium');
     try {
       const settings = await api.catsTime(initData, { hour, minute });
-      setFeed((prev) =>
-        prev
-          ? {
-              ...prev,
-              settings,
-            }
-          : prev,
-      );
+      setFeed((prev) => (prev ? { ...prev, settings } : prev));
       setTimeValue(formatTime(settings.reminderHour, settings.reminderMinute));
-      setTimeStatus('Время сохранено');
+      toast({ text: `Котик придёт в ${formatTime(settings.reminderHour, settings.reminderMinute)}`, tone: 'success' });
     } catch (err) {
-      setTimeStatus(err instanceof Error ? err.message : 'Ошибка сохранения');
+      toast({ text: err instanceof Error ? err.message : 'Ошибка сохранения', tone: 'danger' });
     } finally {
       setTimeBusy(false);
     }
   }
 
+  const header = (
+    <PageHeader
+      onBack={onBack}
+      icon={<AppIconTile slug="cats" />}
+      eyebrow="Котик дня"
+      title="Котики"
+      subtitle={
+        feed
+          ? `Каждый день в ${formatTime(feed.settings.reminderHour, feed.settings.reminderMinute)}`
+          : undefined
+      }
+    />
+  );
+
   if (error && !feed) {
     return (
-      <div className="mx-auto max-w-md px-4 pt-5">
-        <button
-          type="button"
-          onClick={onBack}
-          className="mb-4 rounded-2xl px-3 py-2 text-sm font-medium"
-          style={{
-            background: 'color-mix(in srgb, var(--tg-hint) 14%, transparent)',
-          }}
-        >
-          ← Назад
-        </button>
-        <p className="text-sm" style={{ color: 'var(--tg-hint)' }}>
-          {error}
-        </p>
+      <div className="mx-auto max-w-md">
+        {header}
+        <div className="px-4 pt-5">
+          <Notice tone="danger">{error}</Notice>
+        </div>
       </div>
     );
   }
 
   if (!feed) {
     return (
-      <div
-        className="flex min-h-[60dvh] items-center justify-center text-sm"
-        style={{ color: 'var(--tg-hint)' }}
-      >
-        Ищем котика...
+      <div className="mx-auto max-w-md">
+        {header}
+        <div className="px-4 pt-5">
+          <Skeleton className="aspect-[4/5] w-full rounded-[32px]" />
+        </div>
       </div>
     );
   }
 
+  const savedTime = formatTime(feed.settings.reminderHour, feed.settings.reminderMinute);
   const historyItems = feed.history.filter((item) => item.id !== feed.today.id);
 
   return (
     <div className="relative mx-auto w-full max-w-md">
-      <div className="px-4 pt-5">
-        <button
-          type="button"
-          onClick={() => {
-            haptic('light');
-            onBack();
-          }}
-          className="rounded-2xl px-3 py-2 text-sm font-medium"
-          style={{
-            background: 'color-mix(in srgb, var(--app-surface-muted) 60%, #fdba74)',
-            backdropFilter: 'blur(8px)',
-          }}
-        >
-          ← Назад
-        </button>
-
-        <div className="mt-3">
-          <h1 className="font-display text-2xl font-semibold tracking-tight">
-            Котики
-          </h1>
-          <p className="text-sm" style={{ color: 'var(--tg-hint)' }}>
-            Каждый день в {formatTime(feed.settings.reminderHour, feed.settings.reminderMinute)}
-          </p>
-        </div>
-      </div>
+      {header}
 
       <Shell tab={tab} onTabChange={setTab} tabs={catsTabs}>
         {tab === 'home' ? (
-          <div className="space-y-4">
-            <article className="overflow-hidden rounded-[32px] shadow-[0_24px_60px_rgba(194,65,12,0.18)]">
-              <div className="relative aspect-[4/5] overflow-hidden bg-orange-100">
-                <img
-                  src={feed.today.imageUrl}
-                  alt="Котик дня"
-                  className="h-full w-full object-cover"
-                />
-                <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/70 via-black/25 to-transparent px-5 pt-24 pb-5">
-                  <p className="text-[11px] font-semibold tracking-[0.18em] text-orange-100/90 uppercase">
-                    Котик дня · {formatDate(feed.today.deliveryDate)}
-                  </p>
-                  <p className="font-display mt-2 text-[1.35rem] leading-snug font-semibold text-white">
+          <div className="space-y-5">
+            <button
+              type="button"
+              onClick={() => setOpened(feed.today)}
+              className="pressable block w-full overflow-hidden rounded-[32px] text-left"
+              style={{ boxShadow: '0 28px 60px -24px rgba(194, 65, 12, 0.45)' }}
+            >
+              <div className="relative aspect-[4/5]">
+                <CatImage src={feed.today.imageUrl} alt="Котик дня" className="absolute inset-0" />
+                <div className="absolute top-4 left-4">
+                  <span
+                    className="inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[11px] font-bold tracking-wider text-white uppercase"
+                    style={{ background: 'rgba(0,0,0,0.32)', backdropFilter: 'blur(14px)' }}
+                  >
+                    <Icon name="sparkle" size={13} strokeWidth={2.2} />
+                    {formatDate(feed.today.deliveryDate, false)}
+                  </span>
+                </div>
+                <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/80 via-black/35 to-transparent px-5 pt-28 pb-5">
+                  <p className="font-display text-[1.3rem] leading-snug font-semibold text-white">
                     {feed.today.text}
                   </p>
                 </div>
               </div>
-            </article>
+            </button>
 
-            <section
-              className="space-y-3 rounded-3xl px-5 py-4"
-              style={{
-                background: 'color-mix(in srgb, var(--app-surface-muted) 72%, #ffedd5)',
-              }}
-            >
-              <div>
-                <p className="text-sm font-medium">Время уведомления</p>
-                <p className="mt-1 text-sm" style={{ color: 'var(--tg-hint)' }}>
-                  {isAdmin
-                    ? 'Админ может менять время без ограничений'
-                    : feed.settings.canChangeTime
-                      ? 'Можно изменить один раз до 00:00'
-                      : 'Сегодня время уже менялось — снова можно после 00:00'}
-                </p>
-              </div>
-              <label className="block text-sm">
-                <span style={{ color: 'var(--tg-hint)' }}>Когда присылать котика</span>
-                <input
-                  type="time"
-                  value={timeValue}
-                  disabled={!feed.settings.canChangeTime || timeBusy}
-                  onChange={(e) => setTimeValue(e.target.value)}
-                  className="mt-1 w-full rounded-xl border-0 px-3 py-2 outline-none disabled:opacity-50"
-                  style={{ background: 'var(--app-surface)', color: 'var(--tg-text)' }}
-                />
-              </label>
-              <button
-                type="button"
-                disabled={!feed.settings.canChangeTime || timeBusy}
-                onClick={() => void saveTime()}
-                className="w-full rounded-2xl px-4 py-3 text-sm font-semibold disabled:opacity-50"
-                style={{
-                  background: 'var(--tg-button)',
-                  color: 'var(--tg-button-text)',
-                }}
-              >
-                Сохранить время
-              </button>
-              {timeStatus ? (
-                <p className="text-sm" style={{ color: 'var(--tg-hint)' }}>
-                  {timeStatus}
-                </p>
-              ) : null}
+            <section className="space-y-3">
+              <SectionHeader title="Уведомление" />
+              <Card>
+                <div className="flex items-center gap-3">
+                  <span
+                    className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[13px]"
+                    style={{
+                      background: 'color-mix(in srgb, var(--accent) 14%, transparent)',
+                      color: 'var(--accent)',
+                    }}
+                  >
+                    <Icon name="bell" size={20} />
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <p className="text-[15px] font-semibold">Когда присылать котика</p>
+                    <p className="text-[13px]" style={{ color: 'var(--app-hint)' }}>
+                      {isAdmin
+                        ? 'Админ может менять время без ограничений'
+                        : feed.settings.canChangeTime
+                          ? 'Можно изменить один раз в день'
+                          : 'Сегодня уже меняли — снова после 00:00'}
+                    </p>
+                  </div>
+                </div>
+                <div className="mt-4 flex items-end gap-2">
+                  <label className="min-w-0 flex-1">
+                    <FieldLabel>Время</FieldLabel>
+                    <input
+                      type="time"
+                      value={timeValue}
+                      disabled={!feed.settings.canChangeTime || timeBusy}
+                      onChange={(e) => setTimeValue(e.target.value)}
+                      className="field-input tabular h-12 rounded-2xl px-3.5 text-[15px] font-semibold"
+                    />
+                  </label>
+                  <Button
+                    className="h-12"
+                    disabled={!feed.settings.canChangeTime || timeValue === savedTime}
+                    loading={timeBusy}
+                    onClick={() => void saveTime()}
+                  >
+                    Сохранить
+                  </Button>
+                </div>
+              </Card>
             </section>
           </div>
         ) : null}
@@ -262,47 +274,52 @@ export function CatsApp({ onBack }: CatsAppProps) {
                 setAppliedFrom('');
                 setAppliedTo('');
               }}
-              background="color-mix(in srgb, var(--app-surface-muted) 72%, #ffedd5)"
             />
 
             {historyItems.length === 0 ? (
-              <p className="text-sm" style={{ color: 'var(--tg-hint)' }}>
-                Записей нет за выбранный период
-              </p>
+              <EmptyState
+                icon="image"
+                title="Здесь пока пусто"
+                text="Каждый день сюда добавляется новый котик."
+              />
             ) : (
-              <div className="space-y-3">
+              <div className="stagger grid grid-cols-2 gap-3">
                 {historyItems.map((item) => (
-                  <HistoryCard key={item.id} post={item} />
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => setOpened(item)}
+                    className="pressable glass overflow-hidden rounded-[22px] text-left"
+                  >
+                    <CatImage src={item.imageUrl} alt="" className="aspect-square" />
+                    <div className="px-3 pt-2 pb-3">
+                      <p className="text-[11px] font-bold" style={{ color: 'var(--accent)' }}>
+                        {formatDate(item.deliveryDate, false)}
+                      </p>
+                      <p className="mt-0.5 line-clamp-2 text-[13px] leading-snug">{item.text}</p>
+                    </div>
+                  </button>
                 ))}
               </div>
             )}
           </div>
         ) : null}
       </Shell>
-    </div>
-  );
-}
 
-function HistoryCard({ post }: { post: CatPost }) {
-  return (
-    <article
-      className="flex gap-3 overflow-hidden rounded-[24px] p-2 pr-3"
-      style={{
-        background: 'color-mix(in srgb, var(--app-surface-muted) 72%, #ffedd5)',
-        backdropFilter: 'blur(8px)',
-      }}
-    >
-      <img
-        src={post.imageUrl}
-        alt=""
-        className="h-20 w-20 shrink-0 rounded-[18px] object-cover"
-      />
-      <div className="min-w-0 py-1">
-        <p className="text-[11px] font-medium" style={{ color: 'var(--tg-hint)' }}>
-          {formatDate(post.deliveryDate)}
-        </p>
-        <p className="mt-1 line-clamp-3 text-sm leading-snug">{post.text}</p>
-      </div>
-    </article>
+      <Sheet open={opened !== null} onClose={() => setOpened(null)}>
+        {opened ? (
+          <div className="space-y-4 pb-1">
+            <CatImage src={opened.imageUrl} alt="Котик" className="max-h-[60dvh] w-full rounded-[24px]" />
+            <div className="px-1">
+              <Badge>{formatDate(opened.deliveryDate)}</Badge>
+              <p className="font-display mt-3 text-lg leading-snug font-semibold">{opened.text}</p>
+            </div>
+            <Button size="lg" variant="secondary" block onClick={() => setOpened(null)}>
+              Закрыть
+            </Button>
+          </div>
+        ) : null}
+      </Sheet>
+    </div>
   );
 }

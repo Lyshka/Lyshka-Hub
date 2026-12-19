@@ -1,4 +1,6 @@
 import { useRef } from 'react';
+import { Icon } from './Icon';
+import { FieldLabel } from './ui';
 
 type CustomDateFieldProps = {
   label: string;
@@ -8,17 +10,13 @@ type CustomDateFieldProps = {
 
 function formatDisplay(value: string) {
   if (!value) {
-    return 'Не выбрано';
+    return null;
   }
   const [year, month, day] = value.split('-');
   return `${day}.${month}.${year}`;
 }
 
-export function CustomDateField({
-  label,
-  value,
-  onChange,
-}: CustomDateFieldProps) {
+export function CustomDateField({ label, value, onChange }: CustomDateFieldProps) {
   const inputRef = useRef<HTMLInputElement>(null);
 
   function openPicker() {
@@ -26,7 +24,6 @@ export function CustomDateField({
     if (!input) {
       return;
     }
-
     try {
       if (typeof input.showPicker === 'function') {
         input.showPicker();
@@ -35,29 +32,44 @@ export function CustomDateField({
     } catch {
       //
     }
-
     input.focus();
     input.click();
   }
 
+  const display = formatDisplay(value);
+
   return (
-    <div className="block text-sm">
-      <span style={{ color: 'var(--tg-hint)' }}>{label}</span>
+    <div className="block">
+      <FieldLabel>{label}</FieldLabel>
       <button
         type="button"
         onClick={openPicker}
-        className="app-input relative mt-1 flex w-full items-center justify-between overflow-hidden rounded-2xl px-3 py-3 text-left"
+        className="app-input relative flex h-12 w-full items-center gap-2 overflow-hidden rounded-2xl px-3.5 text-left"
       >
-        <span className="font-medium">{formatDisplay(value)}</span>
-        <span
-          className="rounded-lg px-2 py-1 text-xs font-semibold"
-          style={{
-            background: 'color-mix(in srgb, var(--tg-button) 14%, transparent)',
-            color: 'var(--tg-button)',
-          }}
-        >
-          Календарь
+        <span style={{ color: 'var(--accent)' }}>
+          <Icon name="calendar" size={18} />
         </span>
+        <span
+          className="tabular flex-1 truncate text-[15px] font-semibold"
+          style={{ color: display ? 'var(--app-text)' : 'var(--app-hint)' }}
+        >
+          {display ?? 'Любая'}
+        </span>
+        {value ? (
+          <span
+            role="button"
+            tabIndex={-1}
+            onClick={(event) => {
+              event.stopPropagation();
+              onChange('');
+            }}
+            className="relative z-[3] -mr-1 rounded-full p-1"
+            style={{ color: 'var(--app-hint)' }}
+            aria-label="Очистить"
+          >
+            <Icon name="x" size={14} strokeWidth={2.4} />
+          </span>
+        ) : null}
         <input
           ref={inputRef}
           type="date"

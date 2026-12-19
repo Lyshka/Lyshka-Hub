@@ -5,7 +5,21 @@ import {
   type AdminUser,
   type PlatformApp,
 } from '../api/client';
-import { AppIcon, appAccent } from '../components/AppIcon';
+import { AppIconTile } from '../components/AppIcon';
+import { useFeedback } from '../components/feedback';
+import { Shell, type ShellTab } from '../components/Shell';
+import {
+  Badge,
+  Button,
+  Card,
+  EmptyState,
+  LoadingCards,
+  Notice,
+  PageHeader,
+  SectionHeader,
+  Switch,
+  TextField,
+} from '../components/ui';
 import { useTelegram } from '../telegram/TelegramProvider';
 
 type AdminScreenProps = {
@@ -14,46 +28,30 @@ type AdminScreenProps = {
 
 type AdminTab = 'search' | 'access';
 
-type PendingGrantAction = {
-  userId: number;
-  app: PlatformApp;
-  enabled: boolean;
-};
-
-const adminTabs: { id: AdminTab; label: string }[] = [
-  { id: 'access', label: 'С доступом' },
-  { id: 'search', label: 'Поиск' },
+const adminTabs: ShellTab<AdminTab>[] = [
+  { id: 'access', label: 'С доступом', icon: 'users' },
+  { id: 'search', label: 'Поиск', icon: 'search' },
 ];
 
-const grantPalette = {
-  yes: {
-    card: 'color-mix(in srgb, #16a34a 14%, var(--app-surface))',
-    badgeBg: '#dcfce7',
-    badgeText: '#15803d',
-    button: 'linear-gradient(145deg, #22c55e, #16a34a)',
-    buttonText: '#fff',
-  },
-  no: {
-    card: 'var(--app-surface)',
-    badgeBg: '#fee2e2',
-    badgeText: 'var(--app-danger)',
-    button: 'color-mix(in srgb, var(--app-danger) 14%, transparent)',
-    buttonText: 'var(--app-danger)',
-  },
-};
+function initials(user: AdminUser) {
+  const source = user.firstName || user.username || String(user.id);
+  const parts = source.trim().split(/\s+/);
+  return ((parts[0]?.[0] ?? '') + (parts[1]?.[0] ?? '')).toUpperCase() || '?';
+}
+
+const avatarHues = [168, 199, 262, 24, 330, 142, 45];
 
 export function AdminScreen({ onBack }: AdminScreenProps) {
-  const { initData, haptic, refreshSession } = useTelegram();
+  const { initData, refreshSession } = useTelegram();
+  const { toast, confirm } = useFeedback();
   const [data, setData] = useState<AdminOverview | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [tab, setTab] = useState<AdminTab>('access');
   const [searchQuery, setSearchQuery] = useState('');
   const [searchResults, setSearchResults] = useState<AdminUser[]>([]);
   const [searched, setSearched] = useState(false);
-  const [status, setStatus] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [pendingAction, setPendingAction] = useState<PendingGrantAction | null>(
-    null,
-  );
+  const [searching, setSearching] = useState(false);
+  const [busyKey, setBusyKey] = useState<string | null>(null);
 
   const grantableApps = (data?.apps ?? []).filter((a) => !a.isSystem);
 
@@ -66,7 +64,11 @@ export function AdminScreen({ onBack }: AdminScreenProps) {
           setData(res);
         }
       })
-      .catch((err: Error) => setStatus(err.message));
+      .catch((err: Error) => {
+        if (alive) {
+          setLoadError(err.message);
+        }
+      });
     return () => {
       alive = false;
     };
@@ -87,225 +89,146 @@ export function AdminScreen({ onBack }: AdminScreenProps) {
   async function searchUsers() {
     const query = searchQuery.trim();
     if (!query) {
-      setStatus('Введи ID или @ник');
+      toast({ text: 'Введи ID или @ник', tone: 'danger' });
       return;
     }
-
-    setBusy(true);
-    setStatus(null);
-    haptic('light');
+    setSearching(true);
     try {
-      const users = await refreshSearch(query);
-      if (users.length === 0) {
-        setStatus(
-          'Никого не найдено. Пользователь должен сначала написать боту /start',
-        );
-      }
+      await refreshSearch(query);
     } catch (err) {
-      setStatus(err instanceof Error ? err.message : 'Ошибка поиска');
+      toast({ text: err instanceof Error ? err.message : 'Ошибка поиска', tone: 'danger' });
     } finally {
-      setBusy(false);
+      setSearching(false);
     }
   }
 
-  function requestGrantAction(
-    userId: number,
-    app: PlatformApp,
-    enabled: boolean,
-  ) {
-    haptic('light');
-    setPendingAction({ userId, app, enabled });
-    setStatus(null);
-  }
-
-  async function applyGrantAction(action: PendingGrantAction) {
-    setBusy(true);
-    haptic('medium');
+  async function toggleGrant(user: AdminUser, app: PlatformApp, enabled: boolean) {
+    const name = user.firstName ?? (user.username ? `@${user.username}` : `ID ${user.id}`);
+    const ok = await confirm({
+      title: enabled ? `Выдать доступ к «${app.name}»?` : `Снять доступ к «${app.name}»?`,
+      text: enabled
+        ? `${name} увидит приложение в своём списке.`
+        : `${name} больше не сможет открыть приложение и получать его уведомления.`,
+      confirmLabel: enabled ? 'Выдать доступ' : 'Снять доступ',
+      danger: !enabled,
+      icon: enabled ? 'shield' : 'x',
+    });
+    if (!ok) {
+      return;
+    }
+    const key = `${user.id}:${app.slug}`;
+    setBusyKey(key);
     try {
       const next = await api.setGrant(initData, {
-        userId: action.userId,
-        appSlug: action.app.slug,
-        enabled: action.enabled,
+        userId: user.id,
+        appSlug: app.slug,
+        enabled,
       });
       setData(next);
       await refreshSession();
-      if (searchQuery.trim()) {
+      if (searchQuery.trim() && searched) {
         await refreshSearch(searchQuery);
       }
-      setPendingAction(null);
-      setStatus(action.enabled ? 'Доступ выдан' : 'Доступ снят');
+      toast({ text: enabled ? 'Доступ выдан' : 'Доступ снят', tone: 'success' });
     } catch (err) {
-      setStatus(err instanceof Error ? err.message : 'Ошибка');
+      toast({ text: err instanceof Error ? err.message : 'Ошибка', tone: 'danger' });
     } finally {
-      setBusy(false);
+      setBusyKey(null);
     }
   }
 
+  const users = data?.users ?? [];
+
   return (
-    <div className="relative mx-auto flex min-h-[100dvh] w-full max-w-md flex-col pb-24">
-      <div className="px-4 pt-5">
-        <div className="mb-6 flex items-center gap-3">
-          <button
-            type="button"
-            onClick={() => {
-              haptic('light');
-              onBack();
-            }}
-            className="rounded-2xl px-3 py-2 text-sm font-medium"
-            style={{
-              background: 'color-mix(in srgb, var(--app-surface-muted) 55%, var(--tg-secondary))',
-              backdropFilter: 'blur(8px)',
-            }}
-          >
-            ← Назад
-          </button>
-          <div>
-            <h1 className="font-display text-2xl font-semibold tracking-tight">
-              Админка
-            </h1>
-            <p className="text-sm" style={{ color: 'var(--tg-hint)' }}>
-              Пользователи и доступы
-            </p>
-          </div>
-        </div>
+    <div className="mx-auto w-full max-w-md">
+      <PageHeader
+        onBack={onBack}
+        icon={<AppIconTile slug="admin" />}
+        eyebrow="Управление"
+        title="Админка"
+        subtitle="Пользователи и доступы"
+      />
+
+      <Shell tab={tab} onTabChange={setTab} tabs={adminTabs}>
+        {loadError ? <Notice tone="danger" className="mb-4">{loadError}</Notice> : null}
+
+        {tab === 'access' ? (
+          !data && !loadError ? (
+            <LoadingCards count={3} height={180} />
+          ) : users.length === 0 ? (
+            <EmptyState
+              icon="users"
+              title="Пока никого"
+              text="Найди пользователя во вкладке «Поиск» и выдай доступ к приложениям."
+              action={
+                <Button icon="search" onClick={() => setTab('search')}>
+                  Найти пользователя
+                </Button>
+              }
+            />
+          ) : (
+            <div className="space-y-3">
+              <SectionHeader title="Пользователи" count={users.length} />
+              <div className="stagger space-y-3">
+                {users.map((user) => (
+                  <UserGrantsCard
+                    key={user.id}
+                    user={user}
+                    grantableApps={grantableApps}
+                    busyKey={busyKey}
+                    onToggle={(app, enabled) => void toggleGrant(user, app, enabled)}
+                  />
+                ))}
+              </div>
+            </div>
+          )
+        ) : null}
 
         {tab === 'search' ? (
           <div className="space-y-4">
-            <section
-              className="space-y-3 rounded-[28px] px-5 py-4 shadow-[0_12px_40px_rgba(15,23,42,0.06)]"
-              style={{
-                background: 'color-mix(in srgb, var(--app-surface-muted) 70%, var(--tg-secondary))',
-                backdropFilter: 'blur(10px)',
-              }}
-            >
-              <p className="text-sm font-semibold">Поиск по ID или @нику</p>
-              <p
-                className="text-xs leading-relaxed"
-                style={{ color: 'var(--tg-hint)' }}
-              >
-                Можно искать по части ID, например 80 найдёт 802429313
-              </p>
-              <div className="flex gap-2">
-                <input
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="80 или @username"
-                  className="min-w-0 flex-1 rounded-2xl border-0 px-3 py-2.5 outline-none"
-                  style={{ background: 'var(--app-surface)', color: 'var(--tg-text)' }}
-                />
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() => void searchUsers()}
-                  className="rounded-2xl px-4 py-2.5 text-sm font-semibold disabled:opacity-50"
-                  style={{
-                    background: 'linear-gradient(145deg, #0d9488, #115e59)',
-                    color: '#fff',
-                  }}
-                >
-                  Найти
-                </button>
-              </div>
-            </section>
+            <Card className="space-y-3">
+              <TextField
+                icon="search"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    void searchUsers();
+                  }
+                }}
+                placeholder="ID или @username"
+                hint="Можно искать по части ID: «80» найдёт 802429313"
+                autoFocus
+              />
+              <Button block icon="search" loading={searching} onClick={() => void searchUsers()}>
+                Найти
+              </Button>
+            </Card>
 
-            {searched ? (
-              <div className="space-y-3">
-                {searchResults.length === 0 ? (
-                  <p className="text-sm" style={{ color: 'var(--tg-hint)' }}>
-                    Никого не найдено
-                  </p>
-                ) : (
-                  searchResults.map((user) => (
-                    <UserGrantsCard
-                      key={`search-${user.id}`}
-                      user={user}
-                      grantableApps={grantableApps}
-                      pendingAction={pendingAction}
-                      busy={busy}
-                      onRequest={requestGrantAction}
-                      onApply={(action) => void applyGrantAction(action)}
-                      onCancel={() => {
-                        haptic('light');
-                        setPendingAction(null);
-                      }}
-                    />
-                  ))
-                )}
+            {searched && searchResults.length === 0 ? (
+              <EmptyState
+                icon="user"
+                title="Никого не найдено"
+                text="Пользователь должен сначала написать боту /start."
+              />
+            ) : null}
+
+            {searchResults.length > 0 ? (
+              <div className="stagger space-y-3">
+                {searchResults.map((user) => (
+                  <UserGrantsCard
+                    key={`search-${user.id}`}
+                    user={user}
+                    grantableApps={grantableApps}
+                    busyKey={busyKey}
+                    onToggle={(app, enabled) => void toggleGrant(user, app, enabled)}
+                  />
+                ))}
               </div>
             ) : null}
           </div>
         ) : null}
-
-        {tab === 'access' ? (
-          <div className="space-y-3">
-            {(data?.users ?? []).length === 0 ? (
-              <p className="text-sm" style={{ color: 'var(--tg-hint)' }}>
-                Пока никому не выдан доступ
-              </p>
-            ) : (
-              (data?.users ?? []).map((user) => (
-                <UserGrantsCard
-                  key={user.id}
-                  user={user}
-                  grantableApps={grantableApps}
-                  pendingAction={pendingAction}
-                  busy={busy}
-                  onRequest={requestGrantAction}
-                  onApply={(action) => void applyGrantAction(action)}
-                  onCancel={() => {
-                    haptic('light');
-                    setPendingAction(null);
-                  }}
-                />
-              ))
-            )}
-          </div>
-        ) : null}
-
-        {status ? (
-          <p
-            className="mt-4 rounded-2xl px-4 py-3 text-sm"
-            style={{
-              background: 'color-mix(in srgb, var(--tg-button) 14%, transparent)',
-            }}
-          >
-            {status}
-          </p>
-        ) : null}
-      </div>
-
-      <nav
-        className="fixed inset-x-0 bottom-0 z-50 border-t px-3 pt-2"
-        style={{
-          background: 'color-mix(in srgb, var(--app-surface) 92%, transparent)',
-          backdropFilter: 'blur(12px)',
-          borderColor: 'color-mix(in srgb, var(--tg-hint) 25%, transparent)',
-          paddingBottom: 'calc(10px + var(--safe-bottom))',
-        }}
-      >
-        <div className="mx-auto grid max-w-md grid-cols-2 gap-1">
-          {adminTabs.map((item) => {
-            const active = item.id === tab;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => {
-                  haptic('light');
-                  setTab(item.id);
-                }}
-                className="rounded-xl px-2 py-2.5 text-sm font-medium transition"
-                style={{
-                  color: active ? 'var(--tg-button-text)' : 'var(--tg-hint)',
-                  background: active ? 'var(--tg-button)' : 'transparent',
-                }}
-              >
-                {item.label}
-              </button>
-            );
-          })}
-        </div>
-      </nav>
+      </Shell>
     </div>
   );
 }
@@ -313,173 +236,75 @@ export function AdminScreen({ onBack }: AdminScreenProps) {
 function UserGrantsCard({
   user,
   grantableApps,
-  pendingAction,
-  busy,
-  onRequest,
-  onApply,
-  onCancel,
+  busyKey,
+  onToggle,
 }: {
   user: AdminUser;
   grantableApps: PlatformApp[];
-  pendingAction: PendingGrantAction | null;
-  busy: boolean;
-  onRequest: (userId: number, app: PlatformApp, enabled: boolean) => void;
-  onApply: (action: PendingGrantAction) => void;
-  onCancel: () => void;
+  busyKey: string | null;
+  onToggle: (app: PlatformApp, enabled: boolean) => void;
 }) {
   const grantSlugs = new Set(user.grants.map((g) => g.slug));
+  const hue = avatarHues[Math.abs(user.id) % avatarHues.length];
+  const fullName = [user.firstName, user.lastName].filter(Boolean).join(' ') || 'Без имени';
 
   return (
-    <article
-      className="rounded-[28px] px-5 py-4 shadow-[0_12px_40px_rgba(15,23,42,0.05)]"
-      style={{
-        background: 'color-mix(in srgb, var(--app-surface-muted) 72%, var(--tg-secondary))',
-        backdropFilter: 'blur(10px)',
-      }}
-    >
-      <div className="mb-3 flex items-start justify-between gap-3">
-        <div>
-          <h3 className="font-display text-lg font-semibold">
-            {user.firstName ?? 'Без имени'}
-          </h3>
-          <p className="text-sm" style={{ color: 'var(--tg-hint)' }}>
-            ID {user.id}
-            {user.username ? ` · @${user.username}` : ''}
+    <Card as="article" padded={false} className="overflow-hidden">
+      <div className="flex items-center gap-3 p-4">
+        <span
+          className="font-display flex h-12 w-12 shrink-0 items-center justify-center rounded-full text-base font-semibold text-white"
+          style={{
+            background: `linear-gradient(145deg, hsl(${hue} 70% 55%), hsl(${hue + 25} 65% 40%))`,
+          }}
+        >
+          {initials(user)}
+        </span>
+        <div className="min-w-0 flex-1">
+          <h3 className="font-display truncate text-[1.05rem] font-semibold">{fullName}</h3>
+          <p className="tabular truncate text-[13px]" style={{ color: 'var(--app-hint)' }}>
+            {user.username ? `@${user.username} · ` : ''}ID {user.id}
           </p>
         </div>
-        {user.isAdmin ? (
-          <span className="rounded-full bg-slate-800 px-2.5 py-1 text-[11px] font-semibold text-white">
-            админ
-          </span>
-        ) : null}
+        {user.isAdmin ? <Badge>админ</Badge> : <Badge tone="neutral">{user.grants.length} прил.</Badge>}
       </div>
-      <div className="space-y-2">
-        {grantableApps.map((app) => {
-          const on = grantSlugs.has(app.slug);
-          const accent = appAccent(app.slug, app.color);
-          const palette = on ? grantPalette.yes : grantPalette.no;
-          const pending = pendingAction;
-          const isPending =
-            pending?.userId === user.id && pending.app.slug === app.slug;
 
+      {user.isAdmin ? (
+        <p
+          className="px-4 pt-3 pb-4 text-[13px]"
+          style={{ color: 'var(--app-hint)', borderTop: '1px solid var(--app-border)' }}
+        >
+          У администратора есть доступ ко всем приложениям.
+        </p>
+      ) : (
+        grantableApps.map((app) => {
+          const on = grantSlugs.has(app.slug);
+          const busy = busyKey === `${user.id}:${app.slug}`;
           return (
             <div
               key={app.id}
-              className="rounded-2xl px-3 py-3"
-              style={{
-                background: palette.card,
-              }}
+              className="flex items-center gap-3 px-4 py-2.5"
+              style={{ borderTop: '1px solid var(--app-border)' }}
             >
-              <div className="flex items-center gap-3">
-                <span
-                  className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-white"
-                  style={{
-                    background: `linear-gradient(145deg, ${accent.from}, ${accent.to})`,
-                  }}
+              <AppIconTile slug={app.slug} color={app.color} size={34} />
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-[15px] font-semibold">{app.name}</p>
+                <p
+                  className="text-xs font-medium"
+                  style={{ color: on ? 'var(--app-success)' : 'var(--app-hint)' }}
                 >
-                  <AppIcon slug={app.slug} className="h-5 w-5" />
-                </span>
-                <div className="min-w-0 flex-1">
-                  <p className="text-sm font-semibold">{app.name}</p>
-                  <p className="text-xs" style={{ color: 'var(--tg-hint)' }}>
-                    {on ? 'Доступ открыт' : 'Доступ закрыт'}
-                  </p>
-                </div>
-                <span
-                  className="rounded-full px-2.5 py-1 text-[11px] font-semibold"
-                  style={{
-                    background: palette.badgeBg,
-                    color: palette.badgeText,
-                  }}
-                >
-                  {on ? 'Есть' : 'Нет'}
-                </span>
-              </div>
-
-              {user.isAdmin ? (
-                <p className="mt-3 text-xs" style={{ color: 'var(--tg-hint)' }}>
-                  У администратора доступы нельзя менять
+                  {busy ? 'Сохраняю…' : on ? 'Доступ открыт' : 'Нет доступа'}
                 </p>
-              ) : isPending && pending ? (
-                <div
-                  className="mt-3 rounded-2xl px-3 py-3"
-                  style={{
-                    background:
-                      'color-mix(in srgb, var(--tg-hint) 10%, transparent)',
-                  }}
-                >
-                  <p className="text-sm font-medium">
-                    {pending.enabled
-                      ? `Выдать доступ к «${app.name}»?`
-                      : `Снять доступ к «${app.name}»?`}
-                  </p>
-                  <div className="mt-3 flex gap-2">
-                    <button
-                      type="button"
-                      disabled={busy}
-                      onClick={() => onApply(pending)}
-                      className="flex-1 rounded-xl px-3 py-2.5 text-sm font-semibold disabled:opacity-50"
-                      style={{
-                        background: pending.enabled
-                          ? grantPalette.yes.button
-                          : grantPalette.no.button,
-                        color: pending.enabled
-                          ? grantPalette.yes.buttonText
-                          : grantPalette.no.buttonText,
-                      }}
-                    >
-                      {pending.enabled ? 'Выдать' : 'Снять'}
-                    </button>
-                    <button
-                      type="button"
-                      disabled={busy}
-                      onClick={onCancel}
-                      className="flex-1 rounded-xl px-3 py-2.5 text-sm font-semibold disabled:opacity-50"
-                      style={{
-                        background:
-                          'color-mix(in srgb, var(--tg-hint) 14%, transparent)',
-                        color: 'var(--tg-text)',
-                      }}
-                    >
-                      Отмена
-                    </button>
-                  </div>
-                </div>
-              ) : (
-                <div className="mt-3">
-                  {on ? (
-                    <button
-                      type="button"
-                      disabled={busy || Boolean(pendingAction)}
-                      onClick={() => onRequest(user.id, app, false)}
-                      className="w-full rounded-xl px-3 py-2.5 text-sm font-semibold disabled:opacity-50"
-                      style={{
-                        background: grantPalette.no.button,
-                        color: grantPalette.no.buttonText,
-                      }}
-                    >
-                      Снять доступ
-                    </button>
-                  ) : (
-                    <button
-                      type="button"
-                      disabled={busy || Boolean(pendingAction)}
-                      onClick={() => onRequest(user.id, app, true)}
-                      className="w-full rounded-xl px-3 py-2.5 text-sm font-semibold disabled:opacity-50"
-                      style={{
-                        background: grantPalette.yes.button,
-                        color: grantPalette.yes.buttonText,
-                      }}
-                    >
-                      Выдать доступ
-                    </button>
-                  )}
-                </div>
-              )}
+              </div>
+              <Switch
+                checked={on}
+                disabled={busyKey !== null}
+                onChange={(value) => onToggle(app, value)}
+                label={`Доступ к ${app.name}`}
+              />
             </div>
           );
-        })}
-      </div>
-    </article>
+        })
+      )}
+    </Card>
   );
 }
