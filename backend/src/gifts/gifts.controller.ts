@@ -43,6 +43,13 @@ export class GiftsController {
     return this.giftsService.overview(userId);
   }
 
+  @Post('people/:id/gifted')
+  async markGifted(@Param('id') id: string, @Body() dto: GiftsInitDto) {
+    const userId = await this.userId(dto.initData);
+    await this.giftsService.markGifted(userId, id);
+    return this.giftsService.overview(userId);
+  }
+
   @Post('ideas/save')
   async saveIdea(@Body() dto: GiftIdeaDto) {
     const userId = await this.userId(dto.initData);

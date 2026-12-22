@@ -125,6 +125,10 @@ function countdownTone(days: number | null): 'danger' | 'warning' | 'accent' | '
   return 'accent';
 }
 
+function formatGivenDate(iso: string) {
+  return new Date(iso).toLocaleDateString('ru-RU', { day: 'numeric', month: 'short', year: 'numeric' });
+}
+
 function formatMoney(value: number) {
   return value.toLocaleString('ru-RU', { maximumFractionDigits: 2 });
 }
@@ -320,10 +324,12 @@ function NextOccasionHero({ person, onOpen }: { person: GiftPerson; onOpen: () =
         className="relative mt-4 flex items-center gap-2 rounded-2xl px-3 py-2.5 text-[13px] font-semibold"
         style={{ background: 'rgba(255,255,255,0.16)' }}
       >
-        <Icon name={person.ready ? 'check' : 'sparkle'} size={16} strokeWidth={2.4} />
-        {person.ready
-          ? 'Подарок уже готов'
-          : person.ideas.length > 0
+        <Icon name={person.gifted ? 'gift' : person.ready ? 'check' : 'sparkle'} size={16} strokeWidth={2.4} />
+        {person.gifted
+          ? 'Подарок уже вручён 🎉'
+          : person.ready
+            ? 'Подарок куплен — осталось вручить'
+            : person.ideas.length > 0
             ? `${person.ideas.length} ${pluralRu(person.ideas.length, 'идея', 'идеи', 'идей')} — пора выбрать`
             : 'Идей пока нет — самое время придумать'}
       </div>
@@ -367,7 +373,12 @@ function PersonCard({ person, onOpen }: { person: GiftPerson; onOpen: () => void
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-2">
             <p className="truncate text-[16px] font-semibold">{person.name}</p>
-            {person.ready ? (
+            {person.gifted ? (
+              <Badge tone="success">
+                <Icon name="gift" size={12} strokeWidth={2.4} />
+                Подарено
+              </Badge>
+            ) : person.ready ? (
               <span style={{ color: 'var(--app-success)' }}>
                 <Icon name="check" size={16} strokeWidth={2.6} />
               </span>
@@ -453,6 +464,7 @@ function IdeaRow({
   const meta = STATUS_META[idea.status];
   const details = [
     person ? `${person.emoji} ${person.name}` : null,
+    idea.status === 'given' && idea.givenAt ? formatGivenDate(idea.givenAt) : null,
     idea.price != null ? formatMoney(idea.price) : null,
     idea.url ? linkHost(idea.url) : null,
   ].filter(Boolean);
@@ -788,16 +800,20 @@ function PersonDetail({
   onEditIdea,
   onAddIdea,
   onEdit,
+  onGifted,
 }: {
   person: GiftPerson;
   readOnly: boolean;
   busy: boolean;
+  onGifted: () => void;
   onToggle: (idea: GiftIdea) => void;
   onEditIdea: (idea: GiftIdea) => void;
   onAddIdea: () => void;
   onEdit: () => void;
 }) {
   const date = formatDayMonth(person.dateMonth, person.dateDay);
+  const boughtCount = person.ideas.filter((idea) => idea.status === 'bought').length;
+  const givenNow = person.ideas.find((idea) => idea.status === 'given' && idea.givenAt);
   const planned = person.ideas.reduce((sum, idea) => sum + (idea.price ?? 0), 0);
   return (
     <div className="space-y-5 pb-1">
@@ -819,6 +835,28 @@ function PersonDetail({
           </div>
         ) : null}
       </div>
+
+      {person.gifted ? (
+        <Notice tone="success">
+          Подарок вручён{givenNow?.givenAt ? ` ${formatGivenDate(givenNow.givenAt)}` : ''} 🎉
+          {date ? (
+            <span className="block text-[12.5px]" style={{ color: 'var(--app-hint)' }}>
+              Через 2 недели после повода уйдёт в историю, и к следующему разу список начнётся заново.
+            </span>
+          ) : null}
+        </Notice>
+      ) : !readOnly ? (
+        <div>
+          <Button size="lg" block icon="gift" loading={busy} haptic="medium" onClick={onGifted}>
+            Подарил
+          </Button>
+          <p className="mt-1.5 px-1 text-center text-[12px]" style={{ color: 'var(--app-hint)' }}>
+            {boughtCount > 0
+              ? `Купленное (${boughtCount}) отметится подаренным`
+              : 'Запишем «Подарок» — потом можно переименовать'}
+          </p>
+        </div>
+      ) : null}
 
       {person.budget ? (
         <Card className="space-y-2">
@@ -891,6 +929,24 @@ function PersonDetail({
           </p>
         ) : null}
       </section>
+
+      {person.history.length > 0 ? (
+        <section className="space-y-2.5">
+          <SectionHeader title="История" count={person.history.length} />
+          <IdeasList>
+            {person.history.map((idea) => (
+              <IdeaRow
+                key={idea.id}
+                idea={idea}
+                readOnly={readOnly}
+                busy={busy}
+                onToggle={() => onToggle(idea)}
+                onEdit={() => onEditIdea(idea)}
+              />
+            ))}
+          </IdeasList>
+        </section>
+      ) : null}
 
       {!readOnly ? (
         <Button size="lg" block variant="secondary" icon="edit" onClick={onEdit}>
@@ -1019,6 +1075,11 @@ export function GiftsApp({ onBack }: GiftsAppProps) {
     }
   }
 
+  async function markGifted(person: GiftPerson) {
+    haptic('success');
+    await run(() => api.giftsMarkGifted(initData, person.id), `${person.name}: подарено 🎉`);
+  }
+
   async function toggleIdea(idea: GiftIdea) {
     const next = NEXT_STATUS[idea.status];
     haptic(next === 'given' ? 'success' : 'light');
@@ -1085,12 +1146,16 @@ export function GiftsApp({ onBack }: GiftsAppProps) {
   const ideaFormPerson =
     sheet?.kind === 'ideaForm' ? (peopleById.get(sheet.personId) ?? null) : null;
 
-  const shopIdeas = allIdeas.filter((idea) => idea.status === shopFilter);
+  const historyIdeas = people.flatMap((person) => person.history);
+  const shopIdeas =
+    shopFilter === 'given'
+      ? [...allIdeas.filter((idea) => idea.status === 'given'), ...historyIdeas]
+      : allIdeas.filter((idea) => idea.status === shopFilter);
   const shopSum = shopIdeas.reduce((sum, idea) => sum + (idea.price ?? 0), 0);
   const shopCounts = {
     idea: allIdeas.filter((i) => i.status === 'idea').length,
     bought: allIdeas.filter((i) => i.status === 'bought').length,
-    given: allIdeas.filter((i) => i.status === 'given').length,
+    given: allIdeas.filter((i) => i.status === 'given').length + historyIdeas.length,
   };
 
   return (
@@ -1254,6 +1319,7 @@ export function GiftsApp({ onBack }: GiftsAppProps) {
             onEditIdea={(idea) => setSheet({ kind: 'ideaForm', personId: sheetPerson.id, idea })}
             onAddIdea={() => setSheet({ kind: 'ideaForm', personId: sheetPerson.id, idea: null })}
             onEdit={() => setSheet({ kind: 'personForm', person: sheetPerson })}
+            onGifted={() => void markGifted(sheetPerson)}
           />
         ) : null}
       </Sheet>

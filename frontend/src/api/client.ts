@@ -168,6 +168,8 @@ export type GiftIdea = {
   price: number | null;
   note: string;
   status: GiftStatus;
+  givenAt: string | null;
+  archived: boolean;
   createdAt: string;
 };
 
@@ -185,7 +187,9 @@ export type GiftPerson = {
   daysUntil: number | null;
   spent: number;
   ready: boolean;
+  gifted: boolean;
   ideas: GiftIdea[];
+  history: GiftIdea[];
 };
 
 export type GiftOwner = {
@@ -634,6 +638,11 @@ export const api = {
     }),
   giftsDeletePerson: (initData: string, id: string) =>
     request<GiftsOverview>(`/api/gifts/people/${encodeURIComponent(id)}/delete`, {
+      method: 'POST',
+      body: JSON.stringify({ initData }),
+    }),
+  giftsMarkGifted: (initData: string, personId: string) =>
+    request<GiftsOverview>(`/api/gifts/people/${encodeURIComponent(personId)}/gifted`, {
       method: 'POST',
       body: JSON.stringify({ initData }),
     }),

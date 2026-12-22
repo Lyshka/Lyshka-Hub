@@ -1,12 +1,15 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { AppsService } from '../apps/apps.service';
-import { getLocalParts } from '../common/calendar';
+import { addDaysToYmd, formatYmd, getLocalParts } from '../common/calendar';
 import { PrismaService } from '../prisma/prisma.service';
 import { GiftIdeaDto, GiftPersonDto } from './gifts.dto';
 
 type IdeaStatus = 'idea' | 'bought' | 'given';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** Сколько дней после повода подаренное ещё считается «этим годом». */
+export const GIFT_GRACE_DAYS = 14;
 
 function displayName(user: {
   id: bigint;
@@ -24,6 +27,37 @@ function clean(value: string | undefined | null) {
 
 function daysInMonth(year: number, month: number) {
   return new Date(Date.UTC(year, month, 0)).getUTCDate();
+}
+
+function occurrenceYmd(year: number, month: number, day: number) {
+  const d = Math.min(day, daysInMonth(year, month));
+  return `${year}-${String(month).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+}
+
+/**
+ * Граница архива: подарки, подаренные в этот день или раньше, относятся
+ * к прошлым поводам и уходят в историю. Через GIFT_GRACE_DAYS дней после
+ * повода человек снова считается «без подарка». Без даты архива нет.
+ */
+export function archiveBoundary(
+  month: number | null,
+  day: number | null,
+  todayYmd: string,
+): string | null {
+  if (!month || !day) {
+    return null;
+  }
+  const year = Number(todayYmd.slice(0, 4));
+  let prev = occurrenceYmd(year, month, day);
+  if (prev >= todayYmd) {
+    prev = occurrenceYmd(year - 1, month, day);
+  }
+  const graceEnd = addDaysToYmd(prev, GIFT_GRACE_DAYS);
+  if (todayYmd > graceEnd) {
+    return graceEnd;
+  }
+  const prevPrev = occurrenceYmd(Number(prev.slice(0, 4)) - 1, month, day);
+  return addDaysToYmd(prevPrev, GIFT_GRACE_DAYS);
 }
 
 /** Ближайшая дата события (сегодня или позже) и сколько до неё дней. */
@@ -74,13 +108,16 @@ export class GiftsService {
       throw new NotFoundException('Пользователь не найден');
     }
 
-    const local = getLocalParts(new Date(), settings?.timezone || 'Europe/Moscow');
+    const timeZone = settings?.timezone || 'Europe/Moscow';
+    const local = getLocalParts(new Date(), timeZone);
     const today = { year: local.year, month: local.month, day: local.day };
+    const todayYmd = formatYmd(new Date(), timeZone);
 
     const serialized = people
       .map((person) => {
         const next = nextOccurrence(person.dateMonth, person.dateDay, today);
-        const ideas = person.ideas.map((idea) => ({
+        const boundary = archiveBoundary(person.dateMonth, person.dateDay, todayYmd);
+        const all = person.ideas.map((idea) => ({
           id: idea.id,
           personId: idea.personId,
           title: idea.title,
@@ -88,8 +125,18 @@ export class GiftsService {
           price: idea.price,
           note: idea.note,
           status: idea.status as IdeaStatus,
+          givenAt: idea.givenAt?.toISOString() ?? null,
           createdAt: idea.createdAt.toISOString(),
+          archived:
+            idea.status === 'given' &&
+            boundary !== null &&
+            idea.givenAt !== null &&
+            formatYmd(idea.givenAt, timeZone) <= boundary,
         }));
+        const ideas = all.filter((idea) => !idea.archived);
+        const history = all
+          .filter((idea) => idea.archived)
+          .sort((a, b) => (b.givenAt ?? '').localeCompare(a.givenAt ?? ''));
         const spent = ideas
           .filter((idea) => idea.status !== 'idea')
           .reduce((sum, idea) => sum + (idea.price ?? 0), 0);
@@ -107,7 +154,9 @@ export class GiftsService {
           daysUntil: next?.daysUntil ?? null,
           spent,
           ready: ideas.some((idea) => idea.status !== 'idea'),
+          gifted: ideas.some((idea) => idea.status === 'given'),
           ideas,
+          history,
         };
       })
       .sort((a, b) => {
@@ -224,7 +273,26 @@ export class GiftsService {
 
   async setIdeaStatus(userId: number, ideaId: string, status: IdeaStatus) {
     await this.ownIdea(userId, ideaId);
-    await this.prisma.giftIdea.update({ where: { id: ideaId }, data: { status } });
+    await this.prisma.giftIdea.update({
+      where: { id: ideaId },
+      data: { status, givenAt: status === 'given' ? new Date() : null },
+    });
+  }
+
+  /** «Подарил»: купленное становится подаренным, а если купленного нет — создаётся запись. */
+  async markGifted(userId: number, personId: string) {
+    await this.ownPerson(userId, personId);
+    const now = new Date();
+    const bought = await this.prisma.giftIdea.updateMany({
+      where: { personId, status: 'bought' },
+      data: { status: 'given', givenAt: now },
+    });
+    if (bought.count === 0) {
+      await this.prisma.giftIdea.create({
+        data: { personId, title: 'Подарок', status: 'given', givenAt: now },
+      });
+    }
+    return bought.count;
   }
 
   async deleteIdea(userId: number, ideaId: string) {

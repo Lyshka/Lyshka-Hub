@@ -293,6 +293,7 @@ model GiftIdea {
   price     Float?
   note      String     @default("")
   status    String     @default("idea")
+  givenAt   DateTime?
   createdAt DateTime   @default(now())
   updatedAt DateTime   @updatedAt
   person    GiftPerson @relation(fields: [personId], references: [id], onDelete: Cascade)
