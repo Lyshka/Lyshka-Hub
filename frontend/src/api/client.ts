@@ -158,6 +158,73 @@ export type RatesCalcResult =
       error: string;
     };
 
+export type GiftStatus = 'idea' | 'bought' | 'given';
+
+export type GiftIdea = {
+  id: string;
+  personId: string;
+  title: string;
+  url: string;
+  price: number | null;
+  note: string;
+  status: GiftStatus;
+  createdAt: string;
+};
+
+export type GiftPerson = {
+  id: string;
+  name: string;
+  relation: string;
+  emoji: string;
+  occasion: string;
+  dateMonth: number | null;
+  dateDay: number | null;
+  budget: number | null;
+  note: string;
+  nextDate: string | null;
+  daysUntil: number | null;
+  spent: number;
+  ready: boolean;
+  ideas: GiftIdea[];
+};
+
+export type GiftOwner = {
+  id: number;
+  name: string;
+  username: string | null;
+  peopleCount: number;
+  isSelf: boolean;
+};
+
+export type GiftsOverview = {
+  ownerUserId: number;
+  ownerName: string;
+  readOnly: boolean;
+  people: GiftPerson[];
+  owners: GiftOwner[] | null;
+};
+
+export type GiftPersonInput = {
+  id?: string;
+  name: string;
+  relation: string;
+  emoji: string;
+  occasion: string;
+  dateMonth: number | null;
+  dateDay: number | null;
+  budget: number | null;
+  note: string;
+};
+
+export type GiftIdeaInput = {
+  id?: string;
+  personId: string;
+  title: string;
+  url: string;
+  price: number | null;
+  note: string;
+};
+
 const API_BASE = import.meta.env.VITE_API_URL ?? '';
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
@@ -554,5 +621,35 @@ export const api = {
     request<RatesCalcResult>('/api/rates/calc', {
       method: 'POST',
       body: JSON.stringify({ initData, amountUsd }),
+    }),
+  giftsOverview: (initData: string, ownerId?: number) =>
+    request<GiftsOverview>('/api/gifts/overview', {
+      method: 'POST',
+      body: JSON.stringify({ initData, ownerId }),
+    }),
+  giftsSavePerson: (initData: string, data: GiftPersonInput) =>
+    request<GiftsOverview>('/api/gifts/people/save', {
+      method: 'POST',
+      body: JSON.stringify({ initData, ...data }),
+    }),
+  giftsDeletePerson: (initData: string, id: string) =>
+    request<GiftsOverview>(`/api/gifts/people/${encodeURIComponent(id)}/delete`, {
+      method: 'POST',
+      body: JSON.stringify({ initData }),
+    }),
+  giftsSaveIdea: (initData: string, data: GiftIdeaInput) =>
+    request<GiftsOverview>('/api/gifts/ideas/save', {
+      method: 'POST',
+      body: JSON.stringify({ initData, ...data }),
+    }),
+  giftsSetStatus: (initData: string, id: string, status: GiftStatus) =>
+    request<GiftsOverview>(`/api/gifts/ideas/${encodeURIComponent(id)}/status`, {
+      method: 'POST',
+      body: JSON.stringify({ initData, status }),
+    }),
+  giftsDeleteIdea: (initData: string, id: string) =>
+    request<GiftsOverview>(`/api/gifts/ideas/${encodeURIComponent(id)}/delete`, {
+      method: 'POST',
+      body: JSON.stringify({ initData }),
     }),
 };

@@ -13,6 +13,7 @@ const fallbackDescriptions: Record<string, string> = {
   cats: 'Котик каждый день',
   games: 'Steam и CS2',
   rates: 'Курсы и калькулятор',
+  gifts: 'Кому и что подарить',
   admin: 'Доступы и пользователи',
 };
 

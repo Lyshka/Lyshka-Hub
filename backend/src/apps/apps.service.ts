@@ -45,6 +45,15 @@ const CATALOG = [
     isSystem: false,
   },
   {
+    slug: 'gifts',
+    name: 'Подарки',
+    description: 'Кому и что подарить — идеи, бюджет и даты',
+    icon: 'gifts',
+    color: '#e11d48',
+    sortOrder: 80,
+    isSystem: false,
+  },
+  {
     slug: 'admin',
     name: 'Админка',
     description: 'Пользователи и доступы',

@@ -10,9 +10,9 @@ Telegram Mini App «Lyshka Hub» с ботом. Владелец работае�
 - Корневой `.env`: `TELEGRAM_BOT_TOKEN`, `ADMIN_IDS`, `STEAM_API_KEY`, `WEBAPP_URL`/`CLOUDFLARE_TUNNEL_TOKEN`.
 
 ## Как устроены «приложения»
-- Каталог приложений сидится в `backend/src/apps/apps.service.ts`: `meds`, `cats`, `games`, `rates`, `admin` (admin системное). Доступ выдаётся через `UserAppGrant`. Админам из `ADMIN_IDS` доступно всё.
+- Каталог приложений сидится в `backend/src/apps/apps.service.ts`: `meds`, `cats`, `games`, `rates`, `gifts`, `admin` (admin системное). Доступ выдаётся через `UserAppGrant`. Админам из `ADMIN_IDS` доступно всё.
 - Авторизация: каждый запрос — это `POST` с `initData` в теле. Контроллер вызывает `authService.authenticateApp(initData, slug)`. GET-запросов к API нет.
-- Модули бэкенда по приложениям: `src/meds`, `src/cats`, `src/games` (Steam API + инвентарь + CS2), `src/rates` (Приорбанк + Visa, планки с уведомлениями), `src/admin`. Напоминания о таблетках находятся в `src/reminders` (cron каждые 15 минут).
+- Модули бэкенда по приложениям: `src/meds`, `src/cats`, `src/games` (Steam API + инвентарь + CS2), `src/rates` (Приорбанк + Visa, планки с уведомлениями), `src/gifts` (люди и идеи подарков; список личный, админ может смотреть чужие через `ownerId` только на чтение), `src/admin`. Напоминания о таблетках находятся в `src/reminders` (cron каждые 15 минут).
 - Фронт: все запросы и типы лежат в `frontend/src/api/client.ts` (`api.*`). Экраны в `frontend/src/screens/*App.tsx`. Таблетки разбиты на `MedsApp` (общее состояние `useMedsData`), `HomeScreen`, `HistoryScreen` и `SettingsScreen` (вкладка «Препараты»).
 
 ## Таблетки (meds): важные детали
@@ -32,7 +32,7 @@ Telegram Mini App «Lyshka Hub» с ботом. Владелец работае�
   - `components/Icon.tsx`: SVG-иконки по имени;
   - `components/feedback.tsx`: `useFeedback()`, который даёт `toast` и `confirm`, плюс `Sheet` (нижний лист);
   - `components/Shell.tsx`: плавающий таб-бар, `tabs` с `icon` и `badge`;
-  - `components/AppIcon.tsx`: `AppIcon`, `appAccent`, `AppIconTile`.
+  - `components/AppIcon.tsx`: `AppIcon`, `appAccent`, `AppIconTile`. Глифы белые, детали вырезаются через `<mask>` (`Glyph`), чтобы сквозь них просвечивал градиент плитки. Новое приложение: глиф + акцент в `ACCENTS`, `[data-app=slug]` и `.app-bg-slug` в `index.css`, вариант в `AppBackground`.
 - `telegram/TelegramProvider.tsx`: `useTelegram()` даёт `initData`, `user`, `apps`, `isAdmin` и `haptic(type)` (light/medium/heavy/success/warning/error/selection). `useBackButton(fn)` управляет нативной кнопкой «Назад».
 - Хелперы: `lib/format.ts` (дозы, интервалы), `lib/plural.ts` (`pluralRu`).
 - Правило: у входных анимаций fill-mode `backwards`, иначе ломается `:active` и `position: fixed`. Модалки делай через `Sheet` (портал).

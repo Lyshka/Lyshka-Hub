@@ -1,203 +1,277 @@
+import { useId, type ReactNode } from 'react';
+
 type AppIconProps = {
   slug: string;
   className?: string;
 };
 
-export function AppIcon({ slug, className = 'h-[56%] w-[56%]' }: AppIconProps) {
-  if (slug === 'meds') {
-    return (
-      <svg
-        viewBox="0 0 48 48"
-        fill="none"
-        className={className}
-        aria-hidden
-      >
-        <path
-          d="M16.5 31.5 31.5 16.5a6.5 6.5 0 0 1 9.2 9.2L25.7 40.7a6.5 6.5 0 0 1-9.2-9.2Z"
-          fill="currentColor"
-        />
-        <path
-          d="M16.5 31.5 31.5 16.5a6.5 6.5 0 1 0-9.2-9.2L7.3 22.3a6.5 6.5 0 0 0 9.2 9.2Z"
-          fill="currentColor"
-          opacity="0.55"
-        />
-        <path
-          d="M19 19.5 28.5 29"
-          stroke="#fff"
-          strokeWidth="2.4"
-          strokeLinecap="round"
-          opacity="0.9"
-        />
-      </svg>
-    );
-  }
-
-  if (slug === 'admin') {
-    return (
-      <svg
-        viewBox="0 0 48 48"
-        fill="none"
-        className={className}
-        aria-hidden
-      >
-        <path
-          d="M24 8 38 14v10c0 9.2-6.2 15.8-14 18.4C16.2 39.8 10 33.2 10 24V14l14-6Z"
-          fill="currentColor"
-        />
-        <path
-          d="M24 16v12"
-          stroke="#fff"
-          strokeWidth="2.6"
-          strokeLinecap="round"
-        />
-        <circle cx="24" cy="33" r="2.2" fill="#fff" />
-      </svg>
-    );
-  }
-
-  if (slug === 'cats') {
-    return (
-      <svg viewBox="0 0 48 48" fill="none" className={className} aria-hidden>
-        <path
-          d="M12 19 17.5 6.5 21 16h6l3.5-9.5L36 19v10.5c0 6.2-5.2 11.5-12 11.5S12 35.7 12 29.5V19Z"
-          fill="currentColor"
-        />
-        <circle cx="19" cy="23.5" r="2.4" fill="#fff" />
-        <circle cx="29" cy="23.5" r="2.4" fill="#fff" />
-        <path d="M24 26.5 21.8 29.2h4.4L24 26.5Z" fill="#fff" />
-        <path
-          d="M14.8 28.5h4M29.2 28.5h4"
-          stroke="#fff"
-          strokeWidth="1.7"
-          strokeLinecap="round"
-          opacity="0.8"
-        />
-      </svg>
-    );
-  }
-
-  if (slug === 'games') {
-    return (
-      <svg viewBox="0 0 48 48" fill="none" className={className} aria-hidden>
-        <rect
-          x="7"
-          y="18"
-          width="20"
-          height="20"
-          rx="4"
-          fill="currentColor"
-          opacity="0.55"
-        />
-        <circle cx="13.2" cy="24.2" r="1.7" fill="#fff" />
-        <circle cx="20.8" cy="31.8" r="1.7" fill="#fff" />
-        <circle cx="13.2" cy="31.8" r="1.7" fill="#fff" />
-        <circle cx="20.8" cy="24.2" r="1.7" fill="#fff" />
-        <rect x="17" y="10" width="22" height="22" rx="4.5" fill="currentColor" />
-        <circle cx="28" cy="21" r="2" fill="#fff" />
-        <circle cx="23.5" cy="15.8" r="1.7" fill="#fff" />
-        <circle cx="32.5" cy="15.8" r="1.7" fill="#fff" />
-        <circle cx="23.5" cy="26.2" r="1.7" fill="#fff" />
-        <circle cx="32.5" cy="26.2" r="1.7" fill="#fff" />
-      </svg>
-    );
-  }
-
-  if (slug === 'rates') {
-    return (
-      <svg viewBox="0 0 48 48" fill="none" className={className} aria-hidden>
-        <path
-          d="M10 18.5h18.5"
-          stroke="currentColor"
-          strokeWidth="3.2"
-          strokeLinecap="round"
-          opacity="0.55"
-        />
-        <path
-          d="M23.5 13.5 29.5 18.5 23.5 23.5"
-          stroke="currentColor"
-          strokeWidth="3.2"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          opacity="0.55"
-        />
-        <path
-          d="M38 29.5H19.5"
-          stroke="currentColor"
-          strokeWidth="3.2"
-          strokeLinecap="round"
-        />
-        <path
-          d="M24.5 24.5 18.5 29.5 24.5 34.5"
-          stroke="currentColor"
-          strokeWidth="3.2"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        />
-        <circle cx="34.5" cy="16.5" r="7" fill="currentColor" />
-        <path
-          d="M34.5 12.8v7.4M31.9 15h5.2M31.9 18.2h5.2"
-          stroke="#fff"
-          strokeWidth="1.8"
-          strokeLinecap="round"
-        />
-      </svg>
-    );
-  }
-
+/**
+ * Иконки приложений рисуются белым (currentColor) поверх градиентной плитки.
+ * Детали делаются вырезами через <mask>: сквозь них просвечивает градиент,
+ * поэтому глиф выглядит «вырезанным» из стекла, как у системных иконок iOS.
+ */
+function Glyph({
+  className,
+  shapes,
+  cutouts,
+  extra,
+}: {
+  className: string;
+  shapes: ReactNode;
+  cutouts?: ReactNode;
+  extra?: ReactNode;
+}) {
+  const raw = useId();
+  const id = `ai${raw.replace(/[^a-zA-Z0-9_-]/g, '')}`;
   return (
     <svg viewBox="0 0 48 48" fill="none" className={className} aria-hidden>
-      <rect x="10" y="10" width="28" height="28" rx="8" fill="currentColor" />
-      <path
-        d="M18 24h12M24 18v12"
-        stroke="#fff"
-        strokeWidth="2.5"
-        strokeLinecap="round"
-      />
+      <defs>
+        <mask id={id} maskUnits="userSpaceOnUse" x="0" y="0" width="48" height="48">
+          <g fill="#fff" stroke="none">
+            {shapes}
+          </g>
+          <g fill="#000" stroke="#000">
+            {cutouts}
+          </g>
+        </mask>
+      </defs>
+      {extra}
+      <rect width="48" height="48" fill="currentColor" mask={`url(#${id})`} />
     </svg>
   );
 }
 
+function MedsIcon({ className }: { className: string }) {
+  return (
+    <Glyph
+      className={className}
+      extra={
+        <path
+          d="M11 6.5c.4 2.4 1.6 3.6 4 4-2.4.4-3.6 1.6-4 4-.4-2.4-1.6-3.6-4-4 2.4-.4 3.6-1.6 4-4Z"
+          fill="currentColor"
+          opacity="0.75"
+        />
+      }
+      shapes={
+        <>
+          <g transform="rotate(-45 22 26)">
+            <path d="M21.2 18H13a8 8 0 0 0 0 16h8.2Z" />
+            <path d="M22.8 18H31a8 8 0 0 1 0 16h-8.2Z" opacity="0.55" />
+          </g>
+          <circle cx="36.5" cy="36.5" r="6.5" opacity="0.6" />
+        </>
+      }
+      cutouts={
+        <>
+          <g transform="rotate(-45 22 26)">
+            <path d="M11 22h5.5" strokeWidth="2.2" strokeLinecap="round" fill="none" />
+          </g>
+          <path d="M32.6 40.4 40.4 32.6" strokeWidth="1.8" strokeLinecap="round" />
+        </>
+      }
+    />
+  );
+}
+
+function CatsIcon({ className }: { className: string }) {
+  return (
+    <Glyph
+      className={className}
+      extra={
+        <path
+          d="M3.5 27.5 11 28.6M4 33l7.4-2"
+          stroke="currentColor"
+          strokeWidth="1.8"
+          strokeLinecap="round"
+          opacity="0.7"
+        />
+      }
+      shapes={
+        <>
+          <path d="M10.5 24.5c0-3.3.8-6.3 2.2-8.8l-1.5-8c-.2-1.3 1.1-2.2 2.2-1.5l7.4 5a15.6 15.6 0 0 1 6.4 0l7.4-5c1.1-.7 2.4.2 2.2 1.5l-1.5 8c1.4 2.5 2.2 5.5 2.2 8.8 0 9-6.4 15-13.5 15s-13.5-6-13.5-15Z" />
+          <path
+            d="M37.5 28.6 44.5 27.5M37.1 31l7.4 2"
+            stroke="#fff"
+            strokeWidth="1.8"
+            strokeLinecap="round"
+            fill="none"
+            opacity="0.7"
+          />
+        </>
+      }
+      cutouts={
+        <>
+          <ellipse cx="18.6" cy="24.6" rx="2.3" ry="3" stroke="none" />
+          <ellipse cx="29.4" cy="24.6" rx="2.3" ry="3" stroke="none" />
+          <path d="M22.2 29.6h3.6L24 31.8Z" strokeWidth="1" strokeLinejoin="round" />
+          <path
+            d="M24 31.8c-.6 1.6-2 2.3-3.4 1.8M24 31.8c.6 1.6 2 2.3 3.4 1.8"
+            strokeWidth="1.5"
+            strokeLinecap="round"
+            fill="none"
+          />
+          <path d="M14.3 10.8 15 15l3-1.8Z" stroke="none" opacity="0.6" />
+          <path d="M33.7 10.8 33 15l-3-1.8Z" stroke="none" opacity="0.6" />
+        </>
+      }
+    />
+  );
+}
+
+function GamesIcon({ className }: { className: string }) {
+  return (
+    <Glyph
+      className={className}
+      shapes={
+        <path d="M15.5 13h17c5.2 0 8.6 3.6 9.6 8.6l1.9 9.6c.7 3.8-1.9 7-5.4 7-2 0-3.7-1-4.8-2.7L31.6 32H16.4l-2.2 3.5c-1.1 1.7-2.8 2.7-4.8 2.7-3.5 0-6.1-3.2-5.4-7l1.9-9.6c1-5 4.4-8.6 9.6-8.6Z" />
+      }
+      cutouts={
+        <>
+          <path
+            d="M15.5 18.6v7.8M11.6 22.5h7.8"
+            strokeWidth="3"
+            strokeLinecap="round"
+            fill="none"
+          />
+          <circle cx="33.4" cy="19.6" r="2.1" stroke="none" />
+          <circle cx="29.2" cy="24.2" r="2.1" stroke="none" />
+          <circle cx="37.4" cy="24.2" r="2.1" stroke="none" opacity="0.55" />
+          <path d="M22 18.2h4" strokeWidth="1.8" strokeLinecap="round" opacity="0.55" />
+        </>
+      }
+    />
+  );
+}
+
+function RatesIcon({ className }: { className: string }) {
+  return (
+    <Glyph
+      className={className}
+      shapes={
+        <>
+          <path d="M6 39V31.5l8.2-8.3 6.6 4.6 9.4-11.3L37 21v18Z" opacity="0.38" />
+          <path
+            d="M6 31.5l8.2-8.3 6.6 4.6 9.4-11.3"
+            stroke="#fff"
+            strokeWidth="3.4"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            fill="none"
+          />
+          <circle cx="35" cy="14" r="9" />
+        </>
+      }
+      cutouts={
+        <>
+          <path
+            d="M35 9v10M32.2 11.6c0-1.2 1.1-1.9 2.8-1.9s2.8.8 2.8 2-1 1.8-2.8 2.1-2.8 1-2.8 2.2 1.1 2 2.8 2 2.8-.7 2.8-1.9"
+            strokeWidth="1.9"
+            strokeLinecap="round"
+            fill="none"
+          />
+        </>
+      }
+    />
+  );
+}
+
+function AdminIcon({ className }: { className: string }) {
+  return (
+    <Glyph
+      className={className}
+      shapes={
+        <path
+          d="M24 6 38.5 11.6v10.6c0 9.4-6 16.8-14.5 19.8C15.5 39 9.5 31.6 9.5 22.2V11.6Z"
+          stroke="#fff"
+          strokeWidth="2"
+          strokeLinejoin="round"
+        />
+      }
+      cutouts={
+        <>
+          <circle cx="24" cy="19.5" r="4.6" stroke="none" />
+          <path d="M15.8 32.4c1.4-4.2 4.5-6.6 8.2-6.6s6.8 2.4 8.2 6.6Z" stroke="none" />
+        </>
+      }
+    />
+  );
+}
+
+function GiftsIcon({ className }: { className: string }) {
+  return (
+    <Glyph
+      className={className}
+      extra={
+        <>
+          <path
+            d="M24 15.6c-2.2-5-5.4-8.2-8.6-8.2-2.4 0-3.6 1.8-3.2 3.7.6 2.7 4.6 4.5 11.8 4.5Z"
+            fill="currentColor"
+            opacity="0.8"
+          />
+          <path
+            d="M24 15.6c2.2-5 5.4-8.2 8.6-8.2 2.4 0 3.6 1.8 3.2 3.7-.6 2.7-4.6 4.5-11.8 4.5Z"
+            fill="currentColor"
+            opacity="0.8"
+          />
+        </>
+      }
+      shapes={
+        <>
+          <rect x="6.5" y="15.5" width="35" height="8.5" rx="2.8" />
+          <rect x="9.5" y="25.5" width="29" height="16" rx="2.8" opacity="0.8" />
+        </>
+      }
+      cutouts={
+        <>
+          <rect x="22" y="15" width="4" height="27" rx="0.6" stroke="none" />
+        </>
+      }
+    />
+  );
+}
+
+function FallbackIcon({ className }: { className: string }) {
+  return (
+    <Glyph
+      className={className}
+      shapes={<rect x="9" y="9" width="30" height="30" rx="9" />}
+      cutouts={
+        <path d="M18 24h12M24 18v12" strokeWidth="3" strokeLinecap="round" fill="none" />
+      }
+    />
+  );
+}
+
+export function AppIcon({ slug, className = 'h-[56%] w-[56%]' }: AppIconProps) {
+  switch (slug) {
+    case 'meds':
+      return <MedsIcon className={className} />;
+    case 'cats':
+      return <CatsIcon className={className} />;
+    case 'games':
+      return <GamesIcon className={className} />;
+    case 'rates':
+      return <RatesIcon className={className} />;
+    case 'admin':
+      return <AdminIcon className={className} />;
+    case 'gifts':
+      return <GiftsIcon className={className} />;
+    default:
+      return <FallbackIcon className={className} />;
+  }
+}
+
+const ACCENTS: Record<string, { from: string; to: string; glow: string }> = {
+  meds: { from: '#2dd4bf', to: '#0f766e', glow: 'rgba(13, 148, 136, 0.45)' },
+  cats: { from: '#fdba74', to: '#ea580c', glow: 'rgba(234, 88, 12, 0.42)' },
+  games: { from: '#60a5fa', to: '#1e3a8a', glow: 'rgba(30, 58, 138, 0.45)' },
+  rates: { from: '#38bdf8', to: '#0369a1', glow: 'rgba(3, 105, 161, 0.42)' },
+  admin: { from: '#a78bfa', to: '#4c1d95', glow: 'rgba(91, 33, 182, 0.42)' },
+  gifts: { from: '#fb7185', to: '#be123c', glow: 'rgba(225, 29, 72, 0.42)' },
+};
+
 export function appAccent(slug: string, fallback: string) {
-  if (slug === 'meds') {
-    return {
-      from: '#0d9488',
-      to: '#115e59',
-      glow: 'rgba(13, 148, 136, 0.45)',
-    };
-  }
-  if (slug === 'admin') {
-    return {
-      from: '#64748b',
-      to: '#1e293b',
-      glow: 'rgba(30, 41, 59, 0.4)',
-    };
-  }
-  if (slug === 'cats') {
-    return {
-      from: '#fb923c',
-      to: '#c2410c',
-      glow: 'rgba(234, 88, 12, 0.4)',
-    };
-  }
-  if (slug === 'games') {
-    return {
-      from: '#66c0f4',
-      to: '#1b2838',
-      glow: 'rgba(27, 40, 56, 0.45)',
-    };
-  }
-  if (slug === 'rates') {
-    return {
-      from: '#38bdf8',
-      to: '#0369a1',
-      glow: 'rgba(3, 105, 161, 0.4)',
-    };
-  }
-  return {
-    from: fallback,
-    to: fallback,
-    glow: 'rgba(0,0,0,0.2)',
-  };
+  return ACCENTS[slug] ?? { from: fallback, to: fallback, glow: 'rgba(0,0,0,0.2)' };
 }
 
 export function AppIconTile({
@@ -213,7 +287,7 @@ export function AppIconTile({
   const radius = Math.round(size * 0.32);
   return (
     <span
-      className="relative flex items-center justify-center text-white"
+      className="relative flex shrink-0 items-center justify-center text-white"
       style={{
         width: size,
         height: size,
@@ -226,7 +300,7 @@ export function AppIconTile({
         className="pointer-events-none absolute inset-0 bg-gradient-to-b from-white/25 to-transparent"
         style={{ borderRadius: radius }}
       />
-      <AppIcon slug={slug} className="relative h-[56%] w-[56%]" />
+      <AppIcon slug={slug} className="relative h-[62%] w-[62%]" />
     </span>
   );
 }
