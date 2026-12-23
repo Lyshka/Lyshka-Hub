@@ -13,6 +13,7 @@ import {
 import { Cs2AgentService } from './games.cs2agent.service';
 import { LeetifyService } from './games.leetify.service';
 import { GamesService } from './games.service';
+import { sleep } from './games.steam';
 
 @Controller('games')
 export class GamesController {
@@ -42,7 +43,11 @@ export class GamesController {
       accountEmail: dto.accountEmail,
       accountLogin: dto.accountLogin,
     });
-    await this.leetifyService.sync(session.user.id);
+    // Рейтинг ждём недолго: если Leetify медлит, он появится позже.
+    await Promise.race([
+      this.leetifyService.sync(session.user.id),
+      sleep(8_000),
+    ]);
     return this.gamesService.overview(session.user.id);
   }
 
@@ -147,9 +152,20 @@ export class GamesController {
       dto.initData ?? '',
       'games',
     );
-    await this.gamesService.syncAll(session.user.id, session.isAdmin);
-    await this.leetifyService.sync(session.user.id);
-    return this.gamesService.overview(session.user.id);
+    return this.gamesService.startSyncAll(
+      session.user.id,
+      session.isAdmin,
+      () => this.leetifyService.sync(session.user.id),
+    );
+  }
+
+  @Post('sync-status')
+  async syncStatus(@Body() dto: GamesInitDto) {
+    const session = await this.authService.authenticateApp(
+      dto.initData ?? '',
+      'games',
+    );
+    return this.gamesService.syncStatus(session.user.id);
   }
 
   @Post('inventory')

@@ -293,21 +293,18 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 
   if (!response.ok) {
     const raw = await response.text();
+    let message: string | string[] | undefined;
     try {
-      const parsed = JSON.parse(raw) as { message?: string | string[] };
-      if (parsed.message) {
-        throw new Error(
-          Array.isArray(parsed.message)
-            ? parsed.message.join(', ')
-            : parsed.message,
-        );
-      }
-    } catch (err) {
-      if (err instanceof Error && err.message !== raw) {
-        throw err;
-      }
+      message = (JSON.parse(raw) as { message?: string | string[] }).message;
+    } catch {
+      // nginx и туннель отвечают HTML-страницей: её пользователю не показываем
     }
-    throw new Error(raw || `Ошибка ${response.status}`);
+    throw new Error(
+      (Array.isArray(message) ? message.join(', ') : message) ||
+        (response.status >= 502
+          ? `Сервер не ответил вовремя (${response.status}), попробуй ещё раз`
+          : `Ошибка ${response.status}`),
+    );
   }
 
   return response.json() as Promise<T>;
@@ -532,7 +529,12 @@ export const api = {
       body: JSON.stringify({ initData, profileId }),
     }),
   gamesSync: (initData: string) =>
-    request<GamesOverview>('/api/games/sync', {
+    request<{ running: boolean }>('/api/games/sync', {
+      method: 'POST',
+      body: JSON.stringify({ initData }),
+    }),
+  gamesSyncStatus: (initData: string) =>
+    request<{ running: boolean }>('/api/games/sync-status', {
       method: 'POST',
       body: JSON.stringify({ initData }),
     }),

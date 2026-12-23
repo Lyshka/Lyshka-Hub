@@ -2028,7 +2028,22 @@ export function GamesApp({ onBack }: GamesAppProps) {
     setBusyAction('sync');
     haptic('medium');
     try {
-      const overview = await api.gamesSync(initData);
+      let { running } = await api.gamesSync(initData);
+      let failures = 0;
+      while (running) {
+        await new Promise((resolve) => window.setTimeout(resolve, 3000));
+        try {
+          running = (await api.gamesSyncStatus(initData)).running;
+          failures = 0;
+        } catch (err) {
+          // сеть моргнула: обновление на сервере при этом продолжается
+          failures += 1;
+          if (failures >= 5) {
+            throw err;
+          }
+        }
+      }
+      const overview = await api.gamesOverview(initData);
       setData(overview);
       setInventory(null);
       if (tab === 'skins') {

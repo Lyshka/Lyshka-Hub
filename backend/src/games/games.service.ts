@@ -158,6 +158,8 @@ function serializeGame(row: {
 @Injectable()
 export class GamesService {
   private readonly dropNotified = new Map<string, number>();
+  /** Пользователи, у которых сейчас идёт полное обновление. */
+  private readonly syncing = new Set<number>();
 
   constructor(
     private readonly prisma: PrismaService,
@@ -589,11 +591,39 @@ export class GamesService {
     }
   }
 
-  async syncAll(userId: number, isAdmin: boolean) {
+  /**
+   * Полное обновление идёт минуты, а nginx обрывает запрос через 60 секунд,
+   * поэтому работаем в фоне, а экран спрашивает syncStatus.
+   */
+  startSyncAll(
+    userId: number,
+    isAdmin: boolean,
+    syncRating: () => Promise<void>,
+  ) {
     if (!isAdmin) {
       throw new ForbiddenException('Синхронизация доступна только админу');
     }
+    if (!this.syncing.has(userId)) {
+      this.syncing.add(userId);
+      void (async () => {
+        try {
+          await syncRating();
+          await this.syncAll(userId);
+        } catch (err) {
+          console.error(`Обновление игр: ${String(err)}`);
+        } finally {
+          this.syncing.delete(userId);
+        }
+      })();
+    }
+    return this.syncStatus(userId);
+  }
 
+  syncStatus(userId: number) {
+    return { running: this.syncing.has(userId) };
+  }
+
+  private async syncAll(userId: number) {
     try {
       const profiles = await this.prisma.steamProfile.findMany({
         where: { userId: BigInt(userId) },
@@ -607,8 +637,6 @@ export class GamesService {
           //
         }
       }
-
-      return this.overview(userId);
     } catch (err) {
       this.rethrowDbError(err);
     }
