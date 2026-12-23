@@ -78,6 +78,7 @@ function serializeProfile(
     cs2StatsSyncedAt?: Date | null;
     cs2ExactSyncedAt?: Date | null;
     cs2AutoLinked?: boolean;
+    cs2LeetifyState?: string | null;
     cs2LinkLostAt?: Date | null;
     cs2AutoSyncedAt?: Date | null;
     active: boolean;
@@ -111,6 +112,7 @@ function serializeProfile(
     cs2StatsSyncedAt: profile.cs2StatsSyncedAt?.toISOString() ?? null,
     cs2ExactSyncedAt: profile.cs2ExactSyncedAt?.toISOString() ?? null,
     cs2AutoLinked: Boolean(profile.cs2AutoLinked),
+    cs2LeetifyState: profile.cs2LeetifyState ?? null,
     cs2LinkLost: Boolean(profile.cs2LinkLostAt),
     cs2AutoSyncedAt: profile.cs2AutoSyncedAt?.toISOString() ?? null,
     active: profile.active,
@@ -320,6 +322,9 @@ export class GamesService {
 
       return {
         steamConfigured: Boolean(this.steamApiKey()),
+        leetifyConfigured: Boolean(
+          this.configService.get<string>('LEETIFY_API_KEY')?.trim(),
+        ),
         profiles: profiles.map((profile) =>
           serializeProfile(profile, statsByProfile.get(profile.id)),
         ),
@@ -820,10 +825,13 @@ export class GamesService {
       where: { id: profileId },
       data: {
         cs2Hours: stats.cs2Hours,
-        cs2PremierRating: stats.cs2PremierRating,
-        cs2ProfileRank: null,
-        cs2ProfileXp: null,
-        cs2WingmanRank: stats.cs2WingmanRank,
+        // Пустой ответ не должен стирать рейтинг, полученный из Leetify.
+        ...(stats.cs2PremierRating != null
+          ? { cs2PremierRating: stats.cs2PremierRating }
+          : {}),
+        ...(stats.cs2WingmanRank != null
+          ? { cs2WingmanRank: stats.cs2WingmanRank }
+          : {}),
         cs2StatsSyncedAt: new Date(),
       },
     });

@@ -40,7 +40,7 @@ Telegram Mini App «Lyshka Hub» с ботом. Владелец работае�
 ## Подводные камни
 - Файлы в репозитории с CRLF (`core.autocrlf=true`). Python не установлен: для скриптовых правок используй `node`. В `String.replace` передавай функцию, если в замене есть `$`.
 - Новая миграция: папка `backend/prisma/migrations/<timestamp>_<name>/migration.sql` пишется вручную, потом `npx prisma generate`.
-- Премьер CS2: входить в Steam с сервера нельзя (он во Франции, Steam Guard блокирует вход как фишинг). Поэтому `connector/` на домашнем ПК хранит токены аккаунтов (`%LOCALAPPDATA%\LyshkaHub`, DPAPI), раз в 30 минут заходит в CS2 через GC и шлёт цифры в `games/cs2-agent/*` по ключу из `Cs2Agent` (`games.cs2agent.service.ts`). Аккаунт, на котором играют, пропускается. Leetify без API-ключа не работает.
+- Премьер CS2: входить в Steam с сервера нельзя (он во Франции, Steam Guard блокирует вход как фишинг). Основной источник — Leetify (`games.leetify.service.ts`, cron раз в час, ключ `LEETIFY_API_KEY`); аккаунт должен быть зарегистрирован на leetify.com, а их логотип и ссылка «View on Leetify» обязательны по правилам API. Запасной путь: `connector/` на домашнем ПК хранит токены аккаунтов (`%LOCALAPPDATA%\LyshkaHub`, DPAPI), раз в 30 минут заходит в CS2 через GC и шлёт цифры в `games/cs2-agent/*` по ключу из `Cs2Agent` (`games.cs2agent.service.ts`). Аккаунт, на котором играют, пропускается. Свежие данные с ПК важнее Leetify; карточка подключения ПК видна, только если ключа Leetify нет.
 - `GamesApp.tsx` большой (около 2000 строк): читай его по частям.
 
 ## Проверка

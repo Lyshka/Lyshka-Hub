@@ -111,6 +111,7 @@ export class Cs2AgentService {
                 cs2StatsSyncedAt: now,
                 cs2ExactSyncedAt: now,
                 cs2AutoSyncedAt: now,
+                cs2LeetifyState: null,
               }
             : {}),
         },

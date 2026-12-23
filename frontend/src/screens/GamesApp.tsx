@@ -503,7 +503,34 @@ function Cs2Stats({ profile }: { profile: SteamProfile }) {
       <p className="mt-2 flex items-center gap-1 px-1 text-[11.5px]" style={hint}>
         <Icon name="clock" size={12} />
         Обновлено · {formatSync(profile.cs2StatsSyncedAt)}
+        {profile.cs2LeetifyState === 'ok' ? (
+          <a
+            href={`https://leetify.com/app/profile/${profile.steamId}`}
+            target="_blank"
+            rel="noreferrer"
+            className="ml-auto font-bold underline"
+          >
+            View on Leetify
+          </a>
+        ) : null}
       </p>
+      {profile.cs2LeetifyState === 'missing' ? (
+        <p className="mt-1.5 px-1 text-[12px] leading-snug" style={hint}>
+          Рейтинг появится, когда ты войдёшь этим аккаунтом на{' '}
+          <a
+            href="https://leetify.com/"
+            target="_blank"
+            rel="noreferrer"
+            className="font-bold underline"
+          >
+            leetify.com
+          </a>
+        </p>
+      ) : profile.cs2LeetifyState === 'pending' ? (
+        <p className="mt-1.5 px-1 text-[12px] leading-snug" style={hint}>
+          Аккаунт есть в Leetify, но рейтинга там пока нет
+        </p>
+      ) : null}
     </div>
   );
 }
@@ -2110,7 +2137,7 @@ export function GamesApp({ onBack }: GamesAppProps) {
               />
             ) : null}
 
-            {hasAccounts ? <Cs2AgentCard initData={initData} onChanged={reload} /> : null}
+            {hasAccounts && !data.leetifyConfigured ? <Cs2AgentCard initData={initData} onChanged={reload} /> : null}
 
             {hasAccounts ? (
               <section className="space-y-3">
@@ -2142,6 +2169,27 @@ export function GamesApp({ onBack }: GamesAppProps) {
                     onToggleDrop={(done) => void toggleWeeklyDrop(profile.id, done)}
                   />
                 ))}
+                {data.profiles.some((profile) => profile.cs2LeetifyState === 'ok') ? (
+                  <a
+                    href="https://leetify.com/"
+                    target="_blank"
+                    rel="noreferrer"
+                    className="mx-auto block w-fit"
+                  >
+                    <img
+                      src="/leetify-light.png"
+                      alt="Data provided by Leetify"
+                      width={135}
+                      className="leetify-light"
+                    />
+                    <img
+                      src="/leetify-dark.png"
+                      alt="Data provided by Leetify"
+                      width={135}
+                      className="leetify-dark"
+                    />
+                  </a>
+                ) : null}
               </section>
             ) : null}
 

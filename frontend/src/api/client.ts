@@ -374,6 +374,7 @@ export type SteamProfile = {
   cs2StatsSyncedAt: string | null;
   cs2ExactSyncedAt: string | null;
   cs2AutoLinked: boolean;
+  cs2LeetifyState: 'ok' | 'pending' | 'missing' | null;
   cs2LinkLost: boolean;
   cs2AutoSyncedAt: string | null;
   active: boolean;
@@ -392,6 +393,7 @@ export type SteamProfile = {
 
 export type GamesOverview = {
   steamConfigured: boolean;
+  leetifyConfigured: boolean;
   profiles: SteamProfile[];
   profile: SteamProfile | null;
   stats: {

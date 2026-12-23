@@ -11,6 +11,7 @@ import {
   GamesWeeklyDropDto,
 } from './games.dto';
 import { Cs2AgentService } from './games.cs2agent.service';
+import { LeetifyService } from './games.leetify.service';
 import { GamesService } from './games.service';
 
 @Controller('games')
@@ -19,6 +20,7 @@ export class GamesController {
     private readonly authService: AuthService,
     private readonly gamesService: GamesService,
     private readonly cs2AgentService: Cs2AgentService,
+    private readonly leetifyService: LeetifyService,
   ) {}
 
   @Post('overview')
@@ -36,10 +38,12 @@ export class GamesController {
       dto.initData ?? '',
       'games',
     );
-    return this.gamesService.linkProfile(session.user.id, dto.steamInput, {
+    await this.gamesService.linkProfile(session.user.id, dto.steamInput, {
       accountEmail: dto.accountEmail,
       accountLogin: dto.accountLogin,
     });
+    await this.leetifyService.sync(session.user.id);
+    return this.gamesService.overview(session.user.id);
   }
 
   @Post('update')
@@ -143,7 +147,9 @@ export class GamesController {
       dto.initData ?? '',
       'games',
     );
-    return this.gamesService.syncAll(session.user.id, session.isAdmin);
+    await this.gamesService.syncAll(session.user.id, session.isAdmin);
+    await this.leetifyService.sync(session.user.id);
+    return this.gamesService.overview(session.user.id);
   }
 
   @Post('inventory')

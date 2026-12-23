@@ -151,6 +151,7 @@ model SteamProfile {
   cs2StatsSyncedAt    DateTime?
   cs2ExactSyncedAt    DateTime?
   cs2AutoLinked       Boolean                 @default(false)
+  cs2LeetifyState      String?
   cs2LinkLostAt       DateTime?
   cs2AutoSyncedAt     DateTime?
   active              Boolean                 @default(false)
