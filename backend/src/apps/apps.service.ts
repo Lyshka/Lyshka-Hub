@@ -54,6 +54,15 @@ const CATALOG = [
     isSystem: false,
   },
   {
+    slug: 'debts',
+    name: 'Долги',
+    description: 'Кто кому сколько должен — суммы, сроки и история',
+    icon: 'debts',
+    color: '#15803d',
+    sortOrder: 90,
+    isSystem: false,
+  },
+  {
     slug: 'admin',
     name: 'Админка',
     description: 'Пользователи и доступы',

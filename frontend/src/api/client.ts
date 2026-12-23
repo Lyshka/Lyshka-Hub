@@ -229,6 +229,52 @@ export type GiftIdeaInput = {
   note: string;
 };
 
+export type DebtCurrency = 'BYN' | 'USD' | 'EUR';
+
+/** lent — я дал, repaid — мне вернули, borrowed — я взял, returned — я вернул. */
+export type DebtKind = 'lent' | 'repaid' | 'borrowed' | 'returned';
+
+export type DebtEntry = {
+  id: string;
+  personId: string;
+  kind: DebtKind;
+  amount: number;
+  currency: DebtCurrency;
+  note: string;
+  createdAt: string;
+};
+
+/** amount > 0 — должны мне, amount < 0 — должен я. */
+export type DebtBalance = { currency: DebtCurrency; amount: number };
+
+export type DebtPerson = {
+  id: string;
+  name: string;
+  note: string;
+  dueDate: string | null;
+  daysUntilDue: number | null;
+  balances: DebtBalance[];
+  lastActivityAt: string;
+  entries: DebtEntry[];
+};
+
+export type DebtsOverview = {
+  totals: { currency: DebtCurrency; owedToMe: number; iOwe: number }[];
+  people: DebtPerson[];
+};
+
+export type DebtEntryInput = {
+  personId?: string;
+  name?: string;
+  kind: DebtKind;
+  amount: number;
+  currency: DebtCurrency;
+  note: string;
+  dueDate?: string | null;
+};
+
+export type DebtPersonInput = { name: string; note: string; dueDate: string | null };
+
 const API_BASE = import.meta.env.VITE_API_URL ?? '';
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
@@ -625,6 +671,36 @@ export const api = {
     request<RatesCalcResult>('/api/rates/calc', {
       method: 'POST',
       body: JSON.stringify({ initData, amountUsd }),
+    }),
+  debtsOverview: (initData: string) =>
+    request<DebtsOverview>('/api/debts/overview', {
+      method: 'POST',
+      body: JSON.stringify({ initData }),
+    }),
+  debtsAddEntry: (initData: string, data: DebtEntryInput) =>
+    request<DebtsOverview>('/api/debts/entries/add', {
+      method: 'POST',
+      body: JSON.stringify({ initData, ...data }),
+    }),
+  debtsDeleteEntry: (initData: string, id: string) =>
+    request<DebtsOverview>(`/api/debts/entries/${encodeURIComponent(id)}/delete`, {
+      method: 'POST',
+      body: JSON.stringify({ initData }),
+    }),
+  debtsSavePerson: (initData: string, id: string, data: DebtPersonInput) =>
+    request<DebtsOverview>(`/api/debts/people/${encodeURIComponent(id)}/save`, {
+      method: 'POST',
+      body: JSON.stringify({ initData, ...data }),
+    }),
+  debtsSettle: (initData: string, id: string) =>
+    request<DebtsOverview>(`/api/debts/people/${encodeURIComponent(id)}/settle`, {
+      method: 'POST',
+      body: JSON.stringify({ initData }),
+    }),
+  debtsDeletePerson: (initData: string, id: string) =>
+    request<DebtsOverview>(`/api/debts/people/${encodeURIComponent(id)}/delete`, {
+      method: 'POST',
+      body: JSON.stringify({ initData }),
     }),
   giftsOverview: (initData: string, ownerId?: number) =>
     request<GiftsOverview>('/api/gifts/overview', {

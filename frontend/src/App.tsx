@@ -10,6 +10,7 @@ import { Icon } from './components/Icon';
 import { Card, Spinner } from './components/ui';
 import { AdminScreen } from './screens/AdminScreen';
 import { CatsApp } from './screens/CatsApp';
+import { DebtsApp } from './screens/DebtsApp';
 import { GamesApp } from './screens/GamesApp';
 import { GiftsApp } from './screens/GiftsApp';
 import { LauncherScreen } from './screens/LauncherScreen';
@@ -17,7 +18,7 @@ import { MedsApp } from './screens/MedsApp';
 import { RatesApp } from './screens/RatesApp';
 import { TelegramProvider, useBackButton, useTelegram } from './telegram/TelegramProvider';
 
-const KNOWN_APPS: AppBackgroundVariant[] = ['meds', 'cats', 'games', 'rates', 'gifts', 'admin'];
+const KNOWN_APPS: AppBackgroundVariant[] = ['meds', 'cats', 'games', 'rates', 'gifts', 'debts', 'admin'];
 
 function backgroundVariant(app: PlatformApp | null): AppBackgroundVariant {
   if (app && (KNOWN_APPS as string[]).includes(app.slug)) {
@@ -130,6 +131,8 @@ function AppContent() {
     screen = <RatesApp onBack={goHome} />;
   } else if (activeApp?.slug === 'gifts') {
     screen = <GiftsApp onBack={goHome} />;
+  } else if (activeApp?.slug === 'debts') {
+    screen = <DebtsApp onBack={goHome} />;
   } else if (activeApp) {
     screen = (
       <div className="mx-auto flex min-h-[100dvh] max-w-md flex-col items-center justify-center gap-4 px-6 text-center">

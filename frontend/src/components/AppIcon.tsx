@@ -230,6 +230,47 @@ function GiftsIcon({ className }: { className: string }) {
   );
 }
 
+function DebtsIcon({ className }: { className: string }) {
+  return (
+    <Glyph
+      className={className}
+      shapes={
+        <>
+          <circle cx="27" cy="14.5" r="10" />
+          <path
+            d="M15 29.5h8.5c2 0 3.4 1.2 3.4 2.9s-1.4 2.9-3.4 2.9H20h8.2l8.6-5.6c1.7-1.1 3.7-.7 4.6.7.9 1.4.5 3.2-1.1 4.3l-9 6.1c-1.1.8-2.4 1.2-3.8 1.2H15Z"
+            opacity="0.85"
+          />
+          <rect x="5.5" y="27.5" width="7.5" height="16" rx="2.6" opacity="0.6" />
+        </>
+      }
+      cutouts={
+        <>
+          <path
+            d="M22.4 12.2h8.4M28.4 9.4l2.8 2.8-2.8 2.8"
+            strokeWidth="2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            fill="none"
+          />
+          <path
+            d="M31.6 18H23.2"
+            strokeWidth="2"
+            strokeLinecap="round"
+            fill="none"
+          />
+          <path
+            d="M19.5 35.3h5"
+            strokeWidth="1.6"
+            strokeLinecap="round"
+            fill="none"
+          />
+        </>
+      }
+    />
+  );
+}
+
 function FallbackIcon({ className }: { className: string }) {
   return (
     <Glyph
@@ -256,6 +297,8 @@ export function AppIcon({ slug, className = 'h-[56%] w-[56%]' }: AppIconProps) {
       return <AdminIcon className={className} />;
     case 'gifts':
       return <GiftsIcon className={className} />;
+    case 'debts':
+      return <DebtsIcon className={className} />;
     default:
       return <FallbackIcon className={className} />;
   }
@@ -268,6 +311,7 @@ const ACCENTS: Record<string, { from: string; to: string; glow: string }> = {
   rates: { from: '#38bdf8', to: '#0369a1', glow: 'rgba(3, 105, 161, 0.42)' },
   admin: { from: '#a78bfa', to: '#4c1d95', glow: 'rgba(91, 33, 182, 0.42)' },
   gifts: { from: '#fb7185', to: '#be123c', glow: 'rgba(225, 29, 72, 0.42)' },
+  debts: { from: '#4ade80', to: '#15803d', glow: 'rgba(21, 128, 61, 0.42)' },
 };
 
 export function appAccent(slug: string, fallback: string) {

@@ -26,6 +26,7 @@ model User {
   cs2ConnectorChallenges Cs2ConnectorChallenge[]
   rateWatches  RateWatch[]
   giftPeople   GiftPerson[]
+  debtPeople   DebtPerson[]
 }
 
 model App {
@@ -299,4 +300,31 @@ model GiftIdea {
   person    GiftPerson @relation(fields: [personId], references: [id], onDelete: Cascade)
 
   @@index([personId])
+}
+
+model DebtPerson {
+  id        String      @id @default(cuid())
+  userId    BigInt
+  name      String
+  note      String      @default("")
+  dueDate   String?
+  createdAt DateTime    @default(now())
+  updatedAt DateTime    @updatedAt
+  user      User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  entries   DebtEntry[]
+
+  @@index([userId])
+}
+
+model DebtEntry {
+  id          String     @id @default(cuid())
+  personId    String
+  kind        String
+  amountCents Int
+  currency    String     @default("BYN")
+  note        String     @default("")
+  createdAt   DateTime   @default(now())
+  person      DebtPerson @relation(fields: [personId], references: [id], onDelete: Cascade)
+
+  @@index([personId, createdAt])
 }

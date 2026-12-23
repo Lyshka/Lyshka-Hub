@@ -10,9 +10,9 @@ Telegram Mini App «Lyshka Hub» с ботом. Владелец работае�
 - Корневой `.env`: `TELEGRAM_BOT_TOKEN`, `ADMIN_IDS`, `STEAM_API_KEY`, `WEBAPP_URL`/`CLOUDFLARE_TUNNEL_TOKEN`.
 
 ## Как устроены «приложения»
-- Каталог приложений сидится в `backend/src/apps/apps.service.ts`: `meds`, `cats`, `games`, `rates`, `gifts`, `admin` (admin системное). Доступ выдаётся через `UserAppGrant`. Админам из `ADMIN_IDS` доступно всё.
+- Каталог приложений сидится в `backend/src/apps/apps.service.ts`: `meds`, `cats`, `games`, `rates`, `gifts`, `debts`, `admin` (admin системное). Доступ выдаётся через `UserAppGrant`. Админам из `ADMIN_IDS` доступно всё.
 - Авторизация: каждый запрос — это `POST` с `initData` в теле. Контроллер вызывает `authService.authenticateApp(initData, slug)`. GET-запросов к API нет.
-- Модули бэкенда по приложениям: `src/meds`, `src/cats`, `src/games` (Steam API + инвентарь + CS2), `src/rates` (Приорбанк + Visa, планки с уведомлениями), `src/gifts` (люди и идеи подарков; список личный, админ может смотреть чужие через `ownerId` только на чтение), `src/admin`. Напоминания о таблетках находятся в `src/reminders` (cron каждые 15 минут).
+- Модули бэкенда по приложениям: `src/meds`, `src/cats`, `src/games` (Steam API + инвентарь + CS2), `src/rates` (Приорбанк + Visa, планки с уведомлениями), `src/gifts` (люди и идеи подарков; список личный, админ может смотреть чужие через `ownerId` только на чтение), `src/debts` (долги: операции `lent/repaid/borrowed/returned` в копейках, остаток считается по истории для каждой валюты отдельно; плюс — должны мне, минус — должен я; список виден только владельцу), `src/admin`. Напоминания о таблетках находятся в `src/reminders` (cron каждые 15 минут).
 - Фронт: все запросы и типы лежат в `frontend/src/api/client.ts` (`api.*`). Экраны в `frontend/src/screens/*App.tsx`. Таблетки разбиты на `MedsApp` (общее состояние `useMedsData`), `HomeScreen`, `HistoryScreen` и `SettingsScreen` (вкладка «Препараты»).
 
 ## Таблетки (meds): важные детали

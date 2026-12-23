@@ -6,6 +6,7 @@ import { AppsModule } from './apps/apps.module';
 import { AuthModule } from './auth/auth.module';
 import { BotModule } from './bot/bot.module';
 import { CatsModule } from './cats/cats.module';
+import { DebtsModule } from './debts/debts.module';
 import { GamesModule } from './games/games.module';
 import { GiftsModule } from './gifts/gifts.module';
 import { MedsModule } from './meds/meds.module';
@@ -33,6 +34,7 @@ import { UsersModule } from './users/users.module';
     RemindersModule,
     RatesModule,
     GiftsModule,
+    DebtsModule,
   ],
 })
 export class AppModule {}
