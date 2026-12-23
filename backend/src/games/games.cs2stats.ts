@@ -115,71 +115,6 @@ function gcProfileFromRawXp(rawXp: unknown, rawLevel?: unknown) {
   return { cs2ProfileRank: null, cs2ProfileXp: null };
 }
 
-function premierFromLeetifyMatches(
-  matches: {
-    rank?: number | null;
-    rank_type?: number | null;
-    finished_at?: string | null;
-  }[],
-) {
-  const sorted = [...matches].sort((a, b) => {
-    const aTime = a.finished_at ? Date.parse(a.finished_at) : 0;
-    const bTime = b.finished_at ? Date.parse(b.finished_at) : 0;
-    return bTime - aTime;
-  });
-  for (const match of sorted) {
-    if (match.rank_type === 11 && (match.rank ?? 0) > 0) {
-      return positiveInt(match.rank);
-    }
-  }
-  return null;
-}
-
-async function fetchLeetifyCs2Stats(steamId: string) {
-  try {
-    const response = await fetch(
-      `https://api-public.cs-prod.leetify.com/v3/profile?steam64_id=${encodeURIComponent(steamId)}`,
-      {
-        headers: {
-          Accept: 'application/json',
-          'User-Agent': 'LyshkaHub/1.0',
-        },
-      },
-    );
-    if (!response.ok) {
-      return {};
-    }
-    const data = (await response.json()) as {
-      privacy_mode?: string;
-      ranks?: {
-        premier?: number | null;
-        wingman?: number | null;
-      };
-      recent_matches?: {
-        rank?: number | null;
-        rank_type?: number | null;
-        finished_at?: string | null;
-      }[];
-    };
-
-    if (data.privacy_mode && data.privacy_mode !== 'public' && !data.ranks) {
-      return {};
-    }
-
-    const premierFromMatches = premierFromLeetifyMatches(
-      data.recent_matches ?? [],
-    );
-
-    return {
-      cs2PremierRating:
-        pickPositiveInt(data.ranks?.premier, premierFromMatches) ?? null,
-      cs2WingmanRank: positiveInt(data.ranks?.wingman),
-    } satisfies Cs2PartialStats;
-  } catch {
-    return {};
-  }
-}
-
 function readNested(source: unknown, path: string[]) {
   let current: unknown = source;
   for (const key of path) {
@@ -247,15 +182,13 @@ async function fetchCs2AccountStats(
     cs2SpaceApiKey?: string;
   },
 ): Promise<Cs2AccountStats> {
-  const [playtimeHours, leetify, cs2Space] = await Promise.all([
+  const [playtimeHours, cs2Space] = await Promise.all([
     fetchCs2PlaytimeHours(steamId, apiKey),
-    fetchLeetifyCs2Stats(steamId),
     fetchCs2SpaceStats(steamId, options?.cs2SpaceApiKey ?? ''),
   ]);
 
   return mergeStats(
     cs2Space,
-    leetify,
     {
       cs2Hours: playtimeHours,
     },

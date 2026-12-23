@@ -77,6 +77,9 @@ function serializeProfile(
     cs2WingmanRank?: number | null;
     cs2StatsSyncedAt?: Date | null;
     cs2ExactSyncedAt?: Date | null;
+    cs2TokenEnc?: string | null;
+    cs2LinkLostAt?: Date | null;
+    cs2AutoSyncedAt?: Date | null;
     active: boolean;
     lastSyncAt: Date | null;
     lastInventorySyncAt?: Date | null;
@@ -107,6 +110,9 @@ function serializeProfile(
     cs2WingmanRank: profile.cs2WingmanRank ?? null,
     cs2StatsSyncedAt: profile.cs2StatsSyncedAt?.toISOString() ?? null,
     cs2ExactSyncedAt: profile.cs2ExactSyncedAt?.toISOString() ?? null,
+    cs2AutoLinked: Boolean(profile.cs2TokenEnc),
+    cs2LinkLost: Boolean(profile.cs2LinkLostAt),
+    cs2AutoSyncedAt: profile.cs2AutoSyncedAt?.toISOString() ?? null,
     active: profile.active,
     profileUrl: profile.vanityUrl
       ? `https://steamcommunity.com/id/${profile.vanityUrl}`

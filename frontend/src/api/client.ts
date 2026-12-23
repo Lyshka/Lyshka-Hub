@@ -373,6 +373,9 @@ export type SteamProfile = {
   cs2WingmanRank: number | null;
   cs2StatsSyncedAt: string | null;
   cs2ExactSyncedAt: string | null;
+  cs2AutoLinked: boolean;
+  cs2LinkLost: boolean;
+  cs2AutoSyncedAt: string | null;
   active: boolean;
   profileUrl: string;
   lastSyncAt: string | null;
@@ -408,14 +411,11 @@ export type GamesOverview = {
   missing: SteamGame[];
 };
 
-export type Cs2LocalUpdate = {
-  code: string;
-  expiresAt: string;
-};
-
-export type Cs2LocalUpdateStatus = {
-  state: 'idle' | 'waiting' | 'completed' | 'expired';
-  expiresAt: string | null;
+export type Cs2AutoLogin = {
+  state: 'waiting' | 'scanned' | 'syncing' | 'completed' | 'failed';
+  message: string;
+  qrDataUrl: string | null;
+  challengeUrl: string | null;
 };
 
 export type InventoryItem = {
@@ -511,13 +511,18 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ initData, ...data }),
     }),
-  gamesCs2LocalStart: (initData: string, profileId: string) =>
-    request<Cs2LocalUpdate>('/api/games/cs2-local/start', {
+  gamesCs2AutoStart: (initData: string, profileId: string) =>
+    request<Cs2AutoLogin>('/api/games/cs2-auto/start', {
       method: 'POST',
       body: JSON.stringify({ initData, profileId }),
     }),
-  gamesCs2LocalStatus: (initData: string, profileId: string) =>
-    request<Cs2LocalUpdateStatus>('/api/games/cs2-local/status', {
+  gamesCs2AutoStatus: (initData: string, profileId: string) =>
+    request<Cs2AutoLogin>('/api/games/cs2-auto/status', {
+      method: 'POST',
+      body: JSON.stringify({ initData, profileId }),
+    }),
+  gamesCs2AutoDisconnect: (initData: string, profileId: string) =>
+    request<{ ok: boolean }>('/api/games/cs2-auto/disconnect', {
       method: 'POST',
       body: JSON.stringify({ initData, profileId }),
     }),

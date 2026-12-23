@@ -40,6 +40,7 @@ Telegram Mini App «Lyshka Hub» с ботом. Владелец работае�
 ## Подводные камни
 - Файлы в репозитории с CRLF (`core.autocrlf=true`). Python не установлен: для скриптовых правок используй `node`. В `String.replace` передавай функцию, если в замене есть `$`.
 - Новая миграция: папка `backend/prisma/migrations/<timestamp>_<name>/migration.sql` пишется вручную, потом `npx prisma generate`.
+- Премьер CS2 (`src/games/games.cs2sync.service.ts`, `games.cs2gc.ts`): аккаунт один раз подключают по QR, refresh-токен лежит в `SteamProfile.cs2TokenEnc` (AES-GCM, ключ из `TELEGRAM_BOT_TOKEN`: смена токена бота требует переподключить аккаунты). Cron раз в час заходит в CS2 через GC; если на аккаунте играют, заход пропускается. Рейтинг неподключённых аккаунтов пробуем получить через подключённые. Leetify без API-ключа не работает. У Nest выключен `logger`, для логов нужен `console`.
 - `GamesApp.tsx` большой (около 2000 строк): читай его по частям.
 
 ## Проверка

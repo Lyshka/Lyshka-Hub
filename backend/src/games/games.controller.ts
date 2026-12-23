@@ -8,6 +8,7 @@ import {
   GamesUpdateProfileDto,
   GamesWeeklyDropDto,
 } from './games.dto';
+import { Cs2SyncService } from './games.cs2sync.service';
 import { GamesService } from './games.service';
 
 @Controller('games')
@@ -15,6 +16,7 @@ export class GamesController {
   constructor(
     private readonly authService: AuthService,
     private readonly gamesService: GamesService,
+    private readonly cs2SyncService: Cs2SyncService,
   ) {}
 
   @Post('overview')
@@ -48,6 +50,33 @@ export class GamesController {
       accountEmail: dto.accountEmail,
       accountLogin: dto.accountLogin,
     });
+  }
+
+  @Post('cs2-auto/start')
+  async startCs2Auto(@Body() dto: GamesProfileDto) {
+    const session = await this.authService.authenticateApp(
+      dto.initData ?? '',
+      'games',
+    );
+    return this.cs2SyncService.startLogin(session.user.id, dto.profileId);
+  }
+
+  @Post('cs2-auto/status')
+  async cs2AutoStatus(@Body() dto: GamesProfileDto) {
+    const session = await this.authService.authenticateApp(
+      dto.initData ?? '',
+      'games',
+    );
+    return this.cs2SyncService.loginStatus(session.user.id, dto.profileId);
+  }
+
+  @Post('cs2-auto/disconnect')
+  async disconnectCs2Auto(@Body() dto: GamesProfileDto) {
+    const session = await this.authService.authenticateApp(
+      dto.initData ?? '',
+      'games',
+    );
+    return this.cs2SyncService.disconnect(session.user.id, dto.profileId);
   }
 
   @Post('cs2-local/start')
@@ -110,7 +139,12 @@ export class GamesController {
       dto.initData ?? '',
       'games',
     );
-    return this.gamesService.syncAll(session.user.id, session.isAdmin);
+    const overview = await this.gamesService.syncAll(
+      session.user.id,
+      session.isAdmin,
+    );
+    this.cs2SyncService.requestSync(session.user.id);
+    return overview;
   }
 
   @Post('inventory')

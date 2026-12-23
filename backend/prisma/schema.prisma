@@ -149,6 +149,9 @@ model SteamProfile {
   cs2WingmanRank       Int?
   cs2StatsSyncedAt     DateTime?
   cs2ExactSyncedAt     DateTime?
+  cs2TokenEnc          String?
+  cs2LinkLostAt        DateTime?
+  cs2AutoSyncedAt      DateTime?
   active               Boolean              @default(false)
   lastSyncAt           DateTime?
   lastInventorySyncAt  DateTime?
