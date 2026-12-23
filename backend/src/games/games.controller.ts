@@ -1,6 +1,8 @@
 import { Body, Controller, Post } from '@nestjs/common';
 import { AuthService } from '../auth/auth.service';
 import {
+  Cs2AgentKeyDto,
+  Cs2AgentSubmitDto,
   Cs2ConnectorSubmitDto,
   GamesInitDto,
   GamesLinkDto,
@@ -8,7 +10,7 @@ import {
   GamesUpdateProfileDto,
   GamesWeeklyDropDto,
 } from './games.dto';
-import { Cs2SyncService } from './games.cs2sync.service';
+import { Cs2AgentService } from './games.cs2agent.service';
 import { GamesService } from './games.service';
 
 @Controller('games')
@@ -16,7 +18,7 @@ export class GamesController {
   constructor(
     private readonly authService: AuthService,
     private readonly gamesService: GamesService,
-    private readonly cs2SyncService: Cs2SyncService,
+    private readonly cs2AgentService: Cs2AgentService,
   ) {}
 
   @Post('overview')
@@ -52,31 +54,33 @@ export class GamesController {
     });
   }
 
-  @Post('cs2-auto/start')
-  async startCs2Auto(@Body() dto: GamesProfileDto) {
+  @Post('cs2-agent/key')
+  async cs2AgentKey(@Body() dto: GamesInitDto) {
     const session = await this.authService.authenticateApp(
       dto.initData ?? '',
       'games',
     );
-    return this.cs2SyncService.startLogin(session.user.id, dto.profileId);
+    return this.cs2AgentService.issueKey(session.user.id);
   }
 
-  @Post('cs2-auto/status')
-  async cs2AutoStatus(@Body() dto: GamesProfileDto) {
+  @Post('cs2-agent/status')
+  async cs2AgentStatus(@Body() dto: GamesInitDto) {
     const session = await this.authService.authenticateApp(
       dto.initData ?? '',
       'games',
     );
-    return this.cs2SyncService.loginStatus(session.user.id, dto.profileId);
+    return this.cs2AgentService.status(session.user.id);
   }
 
-  @Post('cs2-auto/disconnect')
-  async disconnectCs2Auto(@Body() dto: GamesProfileDto) {
-    const session = await this.authService.authenticateApp(
-      dto.initData ?? '',
-      'games',
-    );
-    return this.cs2SyncService.disconnect(session.user.id, dto.profileId);
+  // Два запроса ниже присылает домашний ПК: вместо initData у него ключ.
+  @Post('cs2-agent/profiles')
+  async cs2AgentProfiles(@Body() dto: Cs2AgentKeyDto) {
+    return this.cs2AgentService.profiles(dto.key);
+  }
+
+  @Post('cs2-agent/submit')
+  async cs2AgentSubmit(@Body() dto: Cs2AgentSubmitDto) {
+    return this.cs2AgentService.submit(dto);
   }
 
   @Post('cs2-local/start')
@@ -139,12 +143,7 @@ export class GamesController {
       dto.initData ?? '',
       'games',
     );
-    const overview = await this.gamesService.syncAll(
-      session.user.id,
-      session.isAdmin,
-    );
-    this.cs2SyncService.requestSync(session.user.id);
-    return overview;
+    return this.gamesService.syncAll(session.user.id, session.isAdmin);
   }
 
   @Post('inventory')

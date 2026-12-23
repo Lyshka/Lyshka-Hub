@@ -9,24 +9,25 @@ datasource db {
 }
 
 model User {
-  id           BigInt            @id
-  username     String?
-  firstName    String?
-  lastName     String?
-  languageCode String?
-  createdAt    DateTime          @default(now())
-  updatedAt    DateTime          @updatedAt
-  medications  Medication[]
-  intakes      MedicationIntake[]
-  settings     UserSettings?
-  appGrants    UserAppGrant[]
-  catPosts     CatPost[]
-  steamProfiles SteamProfile[]
-  steamGames   SteamWishlistGame[]
+  id                     BigInt                  @id
+  username               String?
+  firstName              String?
+  lastName               String?
+  languageCode           String?
+  createdAt              DateTime                @default(now())
+  updatedAt              DateTime                @updatedAt
+  medications            Medication[]
+  intakes                MedicationIntake[]
+  settings               UserSettings?
+  appGrants              UserAppGrant[]
+  catPosts               CatPost[]
+  steamProfiles          SteamProfile[]
+  steamGames             SteamWishlistGame[]
   cs2ConnectorChallenges Cs2ConnectorChallenge[]
-  rateWatches  RateWatch[]
-  giftPeople   GiftPerson[]
-  debtPeople   DebtPerson[]
+  cs2Agent               Cs2Agent?
+  rateWatches            RateWatch[]
+  giftPeople             GiftPerson[]
+  debtPeople             DebtPerson[]
 }
 
 model App {
@@ -58,20 +59,20 @@ model UserAppGrant {
 }
 
 model UserSettings {
-  id                       String    @id @default(cuid())
-  userId                   BigInt    @unique
-  reminderHour             Int       @default(12)
-  reminderMinute           Int       @default(0)
-  catsReminderHour         Int       @default(6)
-  catsReminderMinute       Int       @default(0)
-  catsReminderChangedOn    String?
-  catsLastDeliveryDate     String?
-  timezone                 String    @default("Europe/Moscow")
-  defaultInterval          Int       @default(1)
-  notificationsMutedUntil  DateTime?
-  createdAt                DateTime  @default(now())
-  updatedAt                DateTime  @updatedAt
-  user                     User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  id                      String    @id @default(cuid())
+  userId                  BigInt    @unique
+  reminderHour            Int       @default(12)
+  reminderMinute          Int       @default(0)
+  catsReminderHour        Int       @default(6)
+  catsReminderMinute      Int       @default(0)
+  catsReminderChangedOn   String?
+  catsLastDeliveryDate    String?
+  timezone                String    @default("Europe/Moscow")
+  defaultInterval         Int       @default(1)
+  notificationsMutedUntil DateTime?
+  createdAt               DateTime  @default(now())
+  updatedAt               DateTime  @updatedAt
+  user                    User      @relation(fields: [userId], references: [id], onDelete: Cascade)
 }
 
 model Medication {
@@ -96,8 +97,8 @@ model Medication {
 }
 
 model MedicationIntake {
-  id           String     @id @default(cuid())
-  userId       BigInt
+  id             String      @id @default(cuid())
+  userId         BigInt
   medicationId   String?
   medicationName String      @default("")
   takenAt        DateTime    @default(now())
@@ -132,42 +133,51 @@ model CatPost {
 }
 
 model SteamProfile {
-  id                   String               @id @default(cuid())
-  userId               BigInt
-  steamId              String
-  vanityUrl            String?
-  personaName          String               @default("")
-  avatarUrl            String               @default("")
-  accountEmail         String               @default("")
-  accountLogin         String               @default("")
-  weeklyDropDone       Boolean              @default(false)
-  weeklyDropDoneAt     DateTime?
-  cs2Hours             Float?
-  cs2PremierRating     Int?
-  cs2ProfileRank       Int?
-  cs2ProfileXp         Int?
-  cs2WingmanRank       Int?
-  cs2StatsSyncedAt     DateTime?
-  cs2ExactSyncedAt     DateTime?
-  cs2TokenEnc          String?
-  cs2LinkLostAt        DateTime?
-  cs2AutoSyncedAt      DateTime?
-  active               Boolean              @default(false)
-  lastSyncAt           DateTime?
-  lastInventorySyncAt  DateTime?
-  inventoryHidden      Boolean              @default(false)
-  createdAt            DateTime             @default(now())
-  updatedAt            DateTime             @updatedAt
-  user                 User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
-  games                SteamWishlistGame[]
-  inventory            SteamInventoryItem[]
-  connectorChallenges  Cs2ConnectorChallenge[]
+  id                  String                  @id @default(cuid())
+  userId              BigInt
+  steamId             String
+  vanityUrl           String?
+  personaName         String                  @default("")
+  avatarUrl           String                  @default("")
+  accountEmail        String                  @default("")
+  accountLogin        String                  @default("")
+  weeklyDropDone      Boolean                 @default(false)
+  weeklyDropDoneAt    DateTime?
+  cs2Hours            Float?
+  cs2PremierRating    Int?
+  cs2ProfileRank      Int?
+  cs2ProfileXp        Int?
+  cs2WingmanRank      Int?
+  cs2StatsSyncedAt    DateTime?
+  cs2ExactSyncedAt    DateTime?
+  cs2AutoLinked       Boolean                 @default(false)
+  cs2LinkLostAt       DateTime?
+  cs2AutoSyncedAt     DateTime?
+  active              Boolean                 @default(false)
+  lastSyncAt          DateTime?
+  lastInventorySyncAt DateTime?
+  inventoryHidden     Boolean                 @default(false)
+  createdAt           DateTime                @default(now())
+  updatedAt           DateTime                @updatedAt
+  user                User                    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  games               SteamWishlistGame[]
+  inventory           SteamInventoryItem[]
+  connectorChallenges Cs2ConnectorChallenge[]
 
   @@unique([userId, steamId])
   @@index([userId])
   @@index([steamId])
   @@index([userId, active])
   @@index([weeklyDropDone])
+}
+
+/// Домашний ПК, который присылает рейтинг CS2.
+model Cs2Agent {
+  userId     BigInt    @id
+  keyHash    String    @unique
+  lastSeenAt DateTime?
+  createdAt  DateTime  @default(now())
+  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
 }
 
 model Cs2ConnectorChallenge {
@@ -237,15 +247,15 @@ model SteamMarketPrice {
 }
 
 model RateWatch {
-  id         String   @id @default(cuid())
-  userId     BigInt
-  key        String
-  enabled    Boolean  @default(false)
-  threshold  Float?
-  mutedOn    String?
-  createdAt  DateTime @default(now())
-  updatedAt  DateTime @updatedAt
-  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  id        String   @id @default(cuid())
+  userId    BigInt
+  key       String
+  enabled   Boolean  @default(false)
+  threshold Float?
+  mutedOn   String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@unique([userId, key])
   @@index([userId])
@@ -253,21 +263,21 @@ model RateWatch {
 }
 
 model CardRateSnapshot {
-  id                String   @id @default("priorbank-card")
-  usdBuy            Float?
-  usdSell           Float?
-  eurBuy            Float?
-  eurSell           Float?
-  date              String?
-  time              String?
-  prevUsdBuy        Float?
-  prevUsdSell       Float?
-  prevEurBuy        Float?
-  prevEurSell       Float?
-  prevDate          String?
-  prevTime          String?
-  notifiedSnapshot  String?
-  updatedAt         DateTime @updatedAt
+  id               String   @id @default("priorbank-card")
+  usdBuy           Float?
+  usdSell          Float?
+  eurBuy           Float?
+  eurSell          Float?
+  date             String?
+  time             String?
+  prevUsdBuy       Float?
+  prevUsdSell      Float?
+  prevEurBuy       Float?
+  prevEurSell      Float?
+  prevDate         String?
+  prevTime         String?
+  notifiedSnapshot String?
+  updatedAt        DateTime @updatedAt
 }
 
 model GiftPerson {

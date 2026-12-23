@@ -5,7 +5,7 @@ Telegram Mini App «Lyshka Hub» с ботом. Владелец работае�
 ## Стек и структура
 - `backend/`: NestJS 11, Prisma 5 + PostgreSQL, бот на telegraf, cron через `@nestjs/schedule`.
 - `frontend/`: React 19, Vite, Tailwind v4 (через `@tailwindcss/vite`, конфиг в `src/index.css`), `@twa-dev/sdk`. Роутера нет: экран выбирается в `App.tsx` по `activeApp.slug`.
-- `connector/`: локальный Node-скрипт (порт 18734) для статистики CS2 через Steam GC. Запускается на домашнем ПК (`start-cs2-connector.cmd`).
+- `connector/`: локальный Node-скрипт (порт 18734), который фоном присылает рейтинг CS2 через Steam GC. Запускается на домашнем ПК (`start-cs2-connector.cmd`, автозапуск включается на его странице). Тесты: `npm --prefix connector test`.
 - `docker-compose.yml`: db, backend, frontend (nginx :8080), tunnel (cloudflared, URL пишет в `/shared/webapp_url`). Backend при старте выполняет `prisma migrate deploy` (`backend/docker/entrypoint.sh`).
 - Корневой `.env`: `TELEGRAM_BOT_TOKEN`, `ADMIN_IDS`, `STEAM_API_KEY`, `WEBAPP_URL`/`CLOUDFLARE_TUNNEL_TOKEN`.
 
@@ -40,7 +40,7 @@ Telegram Mini App «Lyshka Hub» с ботом. Владелец работае�
 ## Подводные камни
 - Файлы в репозитории с CRLF (`core.autocrlf=true`). Python не установлен: для скриптовых правок используй `node`. В `String.replace` передавай функцию, если в замене есть `$`.
 - Новая миграция: папка `backend/prisma/migrations/<timestamp>_<name>/migration.sql` пишется вручную, потом `npx prisma generate`.
-- Премьер CS2 (`src/games/games.cs2sync.service.ts`, `games.cs2gc.ts`): аккаунт один раз подключают по QR, refresh-токен лежит в `SteamProfile.cs2TokenEnc` (AES-GCM, ключ из `TELEGRAM_BOT_TOKEN`: смена токена бота требует переподключить аккаунты). Cron раз в час заходит в CS2 через GC; если на аккаунте играют, заход пропускается. Рейтинг неподключённых аккаунтов пробуем получить через подключённые. Leetify без API-ключа не работает. У Nest выключен `logger`, для логов нужен `console`.
+- Премьер CS2: входить в Steam с сервера нельзя (он во Франции, Steam Guard блокирует вход как фишинг). Поэтому `connector/` на домашнем ПК хранит токены аккаунтов (`%LOCALAPPDATA%\LyshkaHub`, DPAPI), раз в 30 минут заходит в CS2 через GC и шлёт цифры в `games/cs2-agent/*` по ключу из `Cs2Agent` (`games.cs2agent.service.ts`). Аккаунт, на котором играют, пропускается. Leetify без API-ключа не работает.
 - `GamesApp.tsx` большой (около 2000 строк): читай его по частям.
 
 ## Проверка

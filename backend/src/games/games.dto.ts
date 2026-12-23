@@ -1,4 +1,7 @@
+import { Type } from 'class-transformer';
 import {
+  ArrayMaxSize,
+  IsArray,
   IsBoolean,
   IsInt,
   IsOptional,
@@ -8,6 +11,7 @@ import {
   Min,
   MaxLength,
   MinLength,
+  ValidateNested,
 } from 'class-validator';
 
 export class GamesInitDto {
@@ -94,4 +98,62 @@ export class Cs2ConnectorSubmitDto {
   @Min(1)
   @Max(18)
   cs2WingmanRank?: number;
+}
+
+export class Cs2AgentKeyDto {
+  @IsString()
+  @MinLength(40)
+  @MaxLength(100)
+  key!: string;
+}
+
+export class Cs2AgentResultDto {
+  @IsString()
+  @Matches(/^\d{17}$/)
+  steamId!: string;
+
+  @IsBoolean()
+  own!: boolean;
+
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(100000)
+  premier?: number;
+
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(18)
+  wingman?: number;
+
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(40)
+  level?: number;
+
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(4999)
+  xp?: number;
+}
+
+export class Cs2AgentSubmitDto extends Cs2AgentKeyDto {
+  @IsArray()
+  @ArrayMaxSize(100)
+  @ValidateNested({ each: true })
+  @Type(() => Cs2AgentResultDto)
+  results!: Cs2AgentResultDto[];
+
+  @IsArray()
+  @ArrayMaxSize(100)
+  @IsString({ each: true })
+  linked!: string[];
+
+  @IsArray()
+  @ArrayMaxSize(100)
+  @IsString({ each: true })
+  lost!: string[];
 }

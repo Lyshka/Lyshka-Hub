@@ -8,7 +8,6 @@ import {
 } from 'react';
 import {
   api,
-  type Cs2AutoLogin,
   type GamesOverview,
   type InventoryItem,
   type InventoryOverview,
@@ -509,194 +508,137 @@ function Cs2Stats({ profile }: { profile: SteamProfile }) {
   );
 }
 
-const CS2_AUTO_FRESH_MS = 24 * 60 * 60 * 1000;
-
-function Cs2AutoSyncPanel({
-  profile,
-  initData,
-  onChanged,
-}: {
-  profile: SteamProfile;
-  initData: string;
-  onChanged: () => void;
-}) {
+function Cs2AgentCard({ initData, onChanged }: { initData: string; onChanged: () => void }) {
   const { haptic } = useTelegram();
   const { toast, confirm } = useFeedback();
-  const [login, setLogin] = useState<Cs2AutoLogin | null>(null);
+  /** undefined: ещё не загрузили. */
+  const [lastSeenAt, setLastSeenAt] = useState<string | null | undefined>(undefined);
+  const [code, setCode] = useState<string | null>(null);
   const [open, setOpen] = useState(false);
   const [pending, setPending] = useState(false);
-  const state = login?.state;
-  const polling = open && (state === 'waiting' || state === 'scanned' || state === 'syncing');
+  const waiting = open && !lastSeenAt;
 
   useEffect(() => {
-    if (!polling) {
-      return;
-    }
-    let cancelled = false;
-    const timer = window.setInterval(() => {
+    let alive = true;
+    const check = () => {
       api
-        .gamesCs2AutoStatus(initData, profile.id)
+        .gamesCs2AgentStatus(initData)
         .then((next) => {
-          if (cancelled) {
+          if (!alive) {
             return;
           }
-          setLogin(next);
-          if (next.state === 'completed') {
-            cancelled = true;
+          setLastSeenAt(next.lastSeenAt);
+          if (waiting && next.lastSeenAt) {
             haptic('success');
             onChanged();
           }
         })
         .catch(() => undefined); // сеть моргнула: спросим ещё раз
-    }, 2000);
+    };
+    check();
+    const timer = waiting ? window.setInterval(check, 3000) : undefined;
     return () => {
-      cancelled = true;
+      alive = false;
       window.clearInterval(timer);
     };
-  }, [haptic, initData, onChanged, polling, profile.id]);
+  }, [haptic, initData, onChanged, waiting]);
 
   async function start() {
+    if (lastSeenAt) {
+      const ok = await confirm({
+        title: 'Получить новый код?',
+        text: 'Старый код перестанет действовать. На ПК нужно будет вставить новый, аккаунты Steam останутся подключёнными.',
+        confirmLabel: 'Новый код',
+      });
+      if (!ok) {
+        return;
+      }
+    }
     setPending(true);
     try {
-      setLogin(await api.gamesCs2AutoStart(initData, profile.id));
+      const { key } = await api.gamesCs2AgentKey(initData);
+      setCode(`${window.location.origin}#${key}`);
+      setLastSeenAt(null);
       setOpen(true);
     } catch (err) {
-      toast({ text: errorText(err, 'Не удалось начать подключение'), tone: 'danger' });
+      toast({ text: errorText(err, 'Не удалось получить код'), tone: 'danger' });
     } finally {
       setPending(false);
     }
   }
 
-  async function disconnect() {
-    const ok = await confirm({
-      title: 'Отключить автообновление?',
-      text: `Рейтинг «${profile.personaName}» перестанет обновляться через этот вход. Чтобы подключить снова, понадобится QR-код.`,
-      confirmLabel: 'Отключить',
-      danger: true,
-    });
-    if (!ok) {
-      return;
-    }
-    setPending(true);
+  async function copyCode() {
     try {
-      await api.gamesCs2AutoDisconnect(initData, profile.id);
-      onChanged();
-    } catch (err) {
-      toast({ text: errorText(err, 'Не удалось отключить'), tone: 'danger' });
-    } finally {
-      setPending(false);
+      await navigator.clipboard.writeText(code ?? '');
+      toast({ text: 'Код скопирован', tone: 'success' });
+    } catch {
+      toast({ text: 'Выдели код и скопируй вручную', tone: 'danger' });
     }
   }
 
-  function openSteam(url: string) {
-    const webApp = window.Telegram?.WebApp;
-    if (webApp?.openLink) {
-      webApp.openLink(url);
-    } else {
-      window.open(url, '_blank', 'noopener');
-    }
+  if (lastSeenAt === undefined) {
+    return null;
   }
-
-  const viaOther =
-    !profile.cs2AutoLinked &&
-    profile.cs2AutoSyncedAt != null &&
-    Date.now() - Date.parse(profile.cs2AutoSyncedAt) < CS2_AUTO_FRESH_MS;
-  const active = profile.cs2AutoLinked || viaOther;
-  const lost = profile.cs2LinkLost && !active;
 
   return (
-    <div className="mt-3 rounded-[18px] p-3.5" style={insetBlock}>
+    <Card>
       <div className="flex items-center gap-3">
         <IconTile
-          icon={active ? 'check' : lost ? 'alert' : 'refresh'}
-          tone={active ? 'success' : lost ? 'warning' : 'accent'}
-          size={36}
+          icon={lastSeenAt ? 'check' : 'monitor'}
+          tone={lastSeenAt ? 'success' : 'accent'}
+          size={40}
         />
         <div className="min-w-0 flex-1">
-          <p className="text-[14px] font-semibold">
-            {active ? 'Рейтинг обновляется сам' : lost ? 'Steam завершил вход' : 'Автообновление рейтинга'}
-          </p>
+          <p className="text-[15px] font-semibold">Автообновление рейтинга CS2</p>
           <p className="mt-0.5 text-[12.5px] leading-snug" style={hint}>
-            {profile.cs2AutoLinked
-              ? 'Каждый час, пока на аккаунте не играют'
-              : viaOther
-                ? 'Каждый час через другой подключённый аккаунт'
-                : lost
-                  ? 'Подключи аккаунт заново по QR-коду'
-                  : 'Один раз отсканируй QR-код, дальше всё само'}
+            {lastSeenAt
+              ? `ПК был на связи ${formatSync(lastSeenAt)}`
+              : 'Рейтинг присылает твой ПК, пока он включён'}
           </p>
         </div>
-        {profile.cs2AutoLinked ? (
-          <Button variant="ghost" size="sm" disabled={pending} onClick={() => void disconnect()}>
-            Отключить
-          </Button>
-        ) : null}
-      </div>
-      {!active ? (
         <Button
-          variant="tinted"
+          variant={lastSeenAt ? 'ghost' : 'tinted'}
           size="sm"
-          block
-          icon="link"
-          className="mt-3"
           loading={pending}
           onClick={() => void start()}
         >
-          Подключить
+          {lastSeenAt ? 'Новый код' : 'Подключить ПК'}
         </Button>
-      ) : null}
+      </div>
 
-      <Sheet open={open} onClose={() => setOpen(false)} title={`Подключить ${profile.personaName}`}>
-        <div className="space-y-3">
-          {login?.qrDataUrl && state === 'waiting' ? (
-            <>
-              <img
-                src={login.qrDataUrl}
-                alt="QR-код для входа в Steam"
-                className="mx-auto w-full max-w-[240px] rounded-2xl bg-white p-2"
-              />
-              <p className="text-center text-[13.5px] leading-snug" style={hint}>
-                В приложении Steam выбери аккаунт «{profile.personaName}», открой Steam Guard и
-                отсканируй код с другого экрана. Если Steam на этом же телефоне, нажми кнопку ниже.
-              </p>
-              {login.challengeUrl ? (
-                <Button
-                  variant="primary"
-                  block
-                  icon="external"
-                  onClick={() => openSteam(login.challengeUrl!)}
-                >
-                  Открыть в Steam
-                </Button>
-              ) : null}
-              <p className="text-center text-[12px] leading-snug" style={hint}>
-                Вход хранится на сервере в зашифрованном виде. Отозвать его можно в Steam Guard, в
-                списке устройств.
-              </p>
-            </>
-          ) : state === 'completed' ? (
-            <Notice tone="success">{login?.message}</Notice>
-          ) : state === 'failed' ? (
-            <Notice tone="danger">{login?.message}</Notice>
-          ) : (
-            <div className="flex flex-col items-center gap-3 py-6">
-              <Spinner />
-              <p className="text-center text-[14px]">{login?.message}</p>
-            </div>
-          )}
-          {state === 'failed' ? (
-            <Button variant="primary" block icon="refresh" loading={pending} onClick={() => void start()}>
-              Новый код
-            </Button>
-          ) : null}
-          {state === 'completed' ? (
+      <Sheet open={open} onClose={() => setOpen(false)} title="Подключить ПК">
+        {lastSeenAt ? (
+          <div className="space-y-3">
+            <Notice tone="success">
+              ПК подключён. Осталось подключить аккаунты Steam на открытой там странице.
+            </Notice>
             <Button variant="secondary" block onClick={() => setOpen(false)}>
               Готово
             </Button>
-          ) : null}
-        </div>
+          </div>
+        ) : (
+          <div className="space-y-3">
+            <ol className="list-decimal space-y-1.5 pl-5 text-[14px] leading-snug">
+              <li>На ПК запусти start-cs2-connector.cmd из папки проекта.</li>
+              <li>Вставь этот код на открывшейся странице.</li>
+              <li>Подключи там аккаунты Steam по QR-коду, каждый один раз.</li>
+            </ol>
+            <p
+              className="rounded-xl px-3 py-2.5 font-mono text-[12px] leading-relaxed break-all select-all"
+              style={{ background: 'var(--fill-medium)' }}
+            >
+              {code}
+            </p>
+            <Button variant="primary" block icon="copy" onClick={() => void copyCode()}>
+              Скопировать код
+            </Button>
+            <p className="text-center text-[12px] leading-snug" style={hint}>
+              Код открывает только отправку рейтинга. Не показывай его другим.
+            </p>
+          </div>
+        )}
       </Sheet>
-    </div>
+    </Card>
   );
 }
 
@@ -931,20 +873,16 @@ function AddAccountCard({
 function AccountCard({
   profile,
   busy,
-  initData,
   onSelect,
   onDelete,
   onUpdate,
-  onCs2Changed,
   onToggleDrop,
 }: {
   profile: SteamProfile;
   busy: boolean;
-  initData: string;
   onSelect: () => void;
   onDelete: () => void;
   onUpdate: (meta: { accountEmail?: string; accountLogin?: string }) => void;
-  onCs2Changed: () => void;
   onToggleDrop: (done: boolean) => void;
 }) {
   const [editing, setEditing] = useState(false);
@@ -1001,7 +939,11 @@ function AccountCard({
       </div>
 
       <Cs2Stats profile={profile} />
-      <Cs2AutoSyncPanel profile={profile} initData={initData} onChanged={onCs2Changed} />
+      {profile.cs2LinkLost ? (
+        <div className="mt-3">
+          <Notice tone="warning">Steam завершил вход. Подключи аккаунт заново на ПК.</Notice>
+        </div>
+      ) : null}
 
       {/* Weekly drop */}
       <button
@@ -2168,6 +2110,8 @@ export function GamesApp({ onBack }: GamesAppProps) {
               />
             ) : null}
 
+            {hasAccounts ? <Cs2AgentCard initData={initData} onChanged={reload} /> : null}
+
             {hasAccounts ? (
               <section className="space-y-3">
                 <SectionHeader
@@ -2192,11 +2136,9 @@ export function GamesApp({ onBack }: GamesAppProps) {
                     key={profile.id}
                     profile={profile}
                     busy={busy}
-                    initData={initData}
                     onSelect={() => void selectAccount(profile.id)}
                     onDelete={() => void deleteAccount(profile)}
                     onUpdate={(meta) => void updateAccount(profile.id, meta)}
-                    onCs2Changed={reload}
                     onToggleDrop={(done) => void toggleWeeklyDrop(profile.id, done)}
                   />
                 ))}

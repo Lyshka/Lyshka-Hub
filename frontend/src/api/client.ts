@@ -411,13 +411,6 @@ export type GamesOverview = {
   missing: SteamGame[];
 };
 
-export type Cs2AutoLogin = {
-  state: 'waiting' | 'scanned' | 'syncing' | 'completed' | 'failed';
-  message: string;
-  qrDataUrl: string | null;
-  challengeUrl: string | null;
-};
-
 export type InventoryItem = {
   id: string;
   name: string;
@@ -511,20 +504,15 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ initData, ...data }),
     }),
-  gamesCs2AutoStart: (initData: string, profileId: string) =>
-    request<Cs2AutoLogin>('/api/games/cs2-auto/start', {
+  gamesCs2AgentKey: (initData: string) =>
+    request<{ key: string }>('/api/games/cs2-agent/key', {
       method: 'POST',
-      body: JSON.stringify({ initData, profileId }),
+      body: JSON.stringify({ initData }),
     }),
-  gamesCs2AutoStatus: (initData: string, profileId: string) =>
-    request<Cs2AutoLogin>('/api/games/cs2-auto/status', {
+  gamesCs2AgentStatus: (initData: string) =>
+    request<{ lastSeenAt: string | null }>('/api/games/cs2-agent/status', {
       method: 'POST',
-      body: JSON.stringify({ initData, profileId }),
-    }),
-  gamesCs2AutoDisconnect: (initData: string, profileId: string) =>
-    request<{ ok: boolean }>('/api/games/cs2-auto/disconnect', {
-      method: 'POST',
-      body: JSON.stringify({ initData, profileId }),
+      body: JSON.stringify({ initData }),
     }),
   gamesWeeklyDrop: (initData: string, profileId: string, done: boolean) =>
     request<GamesOverview>('/api/games/weekly-drop', {

@@ -4,6 +4,7 @@
   "type": "module",
   "scripts": {
     "start": "tsx src/index.ts",
+    "test": "node --import tsx --test src/gc.test.ts",
     "build": "tsc -p tsconfig.json"
   },
   "dependencies": {
