@@ -5,7 +5,7 @@ import { LeetifyService } from './games.leetify.service';
 function setup(
   status: number,
   body: unknown,
-  profile: { cs2LeetifyState?: string; cs2AutoSyncedAt?: Date } = {},
+  profile: { cs2AutoSyncedAt?: Date } = {},
   key = 'key',
 ) {
   const update = jest.fn().mockResolvedValue({ count: 1 });
@@ -15,7 +15,6 @@ function setup(
         {
           id: 'p',
           steamId: '76561198000000000',
-          cs2LeetifyState: null,
           cs2AutoSyncedAt: null,
           ...profile,
         },
@@ -51,14 +50,18 @@ describe('LeetifyService', () => {
     });
   });
 
-  it('keeps a rating from another source when Leetify has none', async () => {
+  it('clears an outdated rating when Leetify has none', async () => {
     const { service, saved } = setup(200, { ranks: { premier: null } });
     await service.sync();
-    expect(saved()).toEqual({ cs2LeetifyState: 'pending' });
+    expect(saved()).toMatchObject({
+      cs2LeetifyState: 'pending',
+      cs2PremierRating: null,
+    });
+    expect(saved()).not.toHaveProperty('cs2StatsSyncedAt');
   });
 
-  it('removes its own rating when the account disappears', async () => {
-    const { service, saved } = setup(404, {}, { cs2LeetifyState: 'ok' });
+  it('clears the rating of an unregistered account', async () => {
+    const { service, saved } = setup(404, {});
     await service.sync();
     expect(saved()).toMatchObject({
       cs2LeetifyState: 'missing',

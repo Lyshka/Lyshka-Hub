@@ -66,7 +66,6 @@ export class LeetifyService {
       select: {
         id: true,
         steamId: true,
-        cs2LeetifyState: true,
         cs2AutoSyncedAt: true,
       },
     });
@@ -142,27 +141,20 @@ export class LeetifyService {
   }
 
   private async save(
-    profile: { id: string; cs2LeetifyState: string | null },
+    profile: { id: string },
     answer: Extract<LeetifyAnswer, { kind: 'profile' | 'missing' }>,
   ) {
     const premier = answer.kind === 'profile' ? answer.premier : null;
     const state: LeetifyState =
       answer.kind === 'missing' ? 'missing' : premier ? 'ok' : 'pending';
-    // Цифру из другого источника пустым ответом не затираем.
-    const replaceRating = premier != null || profile.cs2LeetifyState === 'ok';
-
     await this.prisma.steamProfile.updateMany({
       where: { id: profile.id },
       data: {
         cs2LeetifyState: state,
-        ...(replaceRating
-          ? {
-              cs2PremierRating: premier,
-              cs2WingmanRank:
-                answer.kind === 'profile' ? answer.wingman : null,
-              cs2StatsSyncedAt: new Date(),
-            }
-          : {}),
+        // Старую цифру не оставляем: прочерк честнее рейтинга прошлого сезона.
+        cs2PremierRating: premier,
+        cs2WingmanRank: answer.kind === 'profile' ? answer.wingman : null,
+        ...(premier != null ? { cs2StatsSyncedAt: new Date() } : {}),
       },
     });
   }
