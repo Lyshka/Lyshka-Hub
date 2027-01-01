@@ -271,6 +271,35 @@ function DebtsIcon({ className }: { className: string }) {
   );
 }
 
+function ShoppingIcon({ className }: { className: string }) {
+  return (
+    <Glyph
+      className={className}
+      extra={
+        <path
+          d="M16.5 20v-5.5a7.5 7.5 0 0 1 15 0V20"
+          stroke="currentColor"
+          strokeWidth="3"
+          strokeLinecap="round"
+          opacity="0.7"
+        />
+      }
+      shapes={
+        <path d="M12.6 16h22.8a3 3 0 0 1 3 2.7l1.9 18.4a4.4 4.4 0 0 1-4.4 4.9H12.1a4.4 4.4 0 0 1-4.4-4.9l1.9-18.4a3 3 0 0 1 3-2.7Z" />
+      }
+      cutouts={
+        <path
+          d="m17.4 29.4 4.6 4.6 8.8-9.2"
+          strokeWidth="3.2"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          fill="none"
+        />
+      }
+    />
+  );
+}
+
 function FallbackIcon({ className }: { className: string }) {
   return (
     <Glyph
@@ -299,6 +328,8 @@ export function AppIcon({ slug, className = 'h-[56%] w-[56%]' }: AppIconProps) {
       return <GiftsIcon className={className} />;
     case 'debts':
       return <DebtsIcon className={className} />;
+    case 'shopping':
+      return <ShoppingIcon className={className} />;
     default:
       return <FallbackIcon className={className} />;
   }
@@ -312,6 +343,7 @@ const ACCENTS: Record<string, { from: string; to: string; glow: string }> = {
   admin: { from: '#a78bfa', to: '#4c1d95', glow: 'rgba(91, 33, 182, 0.42)' },
   gifts: { from: '#fb7185', to: '#be123c', glow: 'rgba(225, 29, 72, 0.42)' },
   debts: { from: '#4ade80', to: '#15803d', glow: 'rgba(21, 128, 61, 0.42)' },
+  shopping: { from: '#e879f9', to: '#a21caf', glow: 'rgba(192, 38, 211, 0.42)' },
 };
 
 export function appAccent(slug: string, fallback: string) {

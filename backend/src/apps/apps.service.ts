@@ -63,6 +63,15 @@ const CATALOG = [
     isSystem: false,
   },
   {
+    slug: 'shopping',
+    name: 'Покупки',
+    description: 'Что купить и как скоро — с напоминаниями',
+    icon: 'shopping',
+    color: '#c026d3',
+    sortOrder: 100,
+    isSystem: false,
+  },
+  {
     slug: 'admin',
     name: 'Админка',
     description: 'Пользователи и доступы',

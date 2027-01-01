@@ -16,9 +16,10 @@ import { GiftsApp } from './screens/GiftsApp';
 import { LauncherScreen } from './screens/LauncherScreen';
 import { MedsApp } from './screens/MedsApp';
 import { RatesApp } from './screens/RatesApp';
+import { ShoppingApp } from './screens/ShoppingApp';
 import { TelegramProvider, useBackButton, useTelegram } from './telegram/TelegramProvider';
 
-const KNOWN_APPS: AppBackgroundVariant[] = ['meds', 'cats', 'games', 'rates', 'gifts', 'debts', 'admin'];
+const KNOWN_APPS: AppBackgroundVariant[] = ['meds', 'cats', 'games', 'rates', 'gifts', 'debts', 'shopping', 'admin'];
 
 function backgroundVariant(app: PlatformApp | null): AppBackgroundVariant {
   if (app && (KNOWN_APPS as string[]).includes(app.slug)) {
@@ -133,6 +134,8 @@ function AppContent() {
     screen = <GiftsApp onBack={goHome} />;
   } else if (activeApp?.slug === 'debts') {
     screen = <DebtsApp onBack={goHome} />;
+  } else if (activeApp?.slug === 'shopping') {
+    screen = <ShoppingApp onBack={goHome} />;
   } else if (activeApp) {
     screen = (
       <div className="mx-auto flex min-h-[100dvh] max-w-md flex-col items-center justify-center gap-4 px-6 text-center">

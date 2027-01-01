@@ -6,6 +6,7 @@ export type AppBackgroundVariant =
   | 'rates'
   | 'gifts'
   | 'debts'
+  | 'shopping'
   | 'admin';
 
 type AppBackgroundProps = {

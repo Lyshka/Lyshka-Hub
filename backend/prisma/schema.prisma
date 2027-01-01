@@ -28,6 +28,7 @@ model User {
   rateWatches            RateWatch[]
   giftPeople             GiftPerson[]
   debtPeople             DebtPerson[]
+  shoppingItems          ShoppingItem[]
 }
 
 model App {
@@ -341,4 +342,22 @@ model DebtEntry {
   person      DebtPerson @relation(fields: [personId], references: [id], onDelete: Cascade)
 
   @@index([personId, createdAt])
+}
+
+/// Покупка: важность задаёт срок и частоту напоминаний.
+model ShoppingItem {
+  id           String    @id @default(cuid())
+  userId       BigInt
+  title        String
+  note         String    @default("")
+  priority     String
+  dueDate      String?
+  nextRemindAt DateTime
+  boughtAt     DateTime?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+  user         User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, boughtAt])
+  @@index([boughtAt, nextRemindAt])
 }

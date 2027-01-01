@@ -275,6 +275,40 @@ export type DebtEntryInput = {
 
 export type DebtPersonInput = { name: string; note: string; dueDate: string | null };
 
+/** Важность покупки: от неё зависят срок и частота напоминаний. */
+export type ShoppingPriority = 'urgent' | 'soon' | 'normal' | 'someday';
+
+export type ShoppingPriorityInfo = {
+  id: ShoppingPriority;
+  label: string;
+  dueText: string;
+  remindText: string;
+};
+
+export type ShoppingItem = {
+  id: string;
+  title: string;
+  note: string;
+  priority: ShoppingPriority;
+  dueDate: string | null;
+  daysUntilDue: number | null;
+  nextRemindAt: string;
+  boughtAt: string | null;
+};
+
+export type ShoppingOverview = {
+  priorities: ShoppingPriorityInfo[];
+  items: ShoppingItem[];
+  bought: ShoppingItem[];
+};
+
+export type ShoppingItemInput = {
+  id?: string;
+  title: string;
+  note: string;
+  priority: ShoppingPriority;
+};
+
 const API_BASE = import.meta.env.VITE_API_URL ?? '';
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
@@ -696,6 +730,31 @@ export const api = {
     }),
   debtsDeletePerson: (initData: string, id: string) =>
     request<DebtsOverview>(`/api/debts/people/${encodeURIComponent(id)}/delete`, {
+      method: 'POST',
+      body: JSON.stringify({ initData }),
+    }),
+  shoppingOverview: (initData: string) =>
+    request<ShoppingOverview>('/api/shopping/overview', {
+      method: 'POST',
+      body: JSON.stringify({ initData }),
+    }),
+  shoppingSaveItem: (initData: string, data: ShoppingItemInput) =>
+    request<ShoppingOverview>('/api/shopping/items/save', {
+      method: 'POST',
+      body: JSON.stringify({ initData, ...data }),
+    }),
+  shoppingSetBought: (initData: string, id: string, bought: boolean) =>
+    request<ShoppingOverview>(`/api/shopping/items/${encodeURIComponent(id)}/bought`, {
+      method: 'POST',
+      body: JSON.stringify({ initData, bought }),
+    }),
+  shoppingDeleteItem: (initData: string, id: string) =>
+    request<ShoppingOverview>(`/api/shopping/items/${encodeURIComponent(id)}/delete`, {
+      method: 'POST',
+      body: JSON.stringify({ initData }),
+    }),
+  shoppingClearBought: (initData: string) =>
+    request<ShoppingOverview>('/api/shopping/bought/clear', {
       method: 'POST',
       body: JSON.stringify({ initData }),
     }),

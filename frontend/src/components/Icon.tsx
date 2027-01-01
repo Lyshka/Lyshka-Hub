@@ -238,6 +238,12 @@ const paths = {
       <path d="M16.5 13.5h.01" strokeWidth="2.6" />
     </>
   ),
+  bag: (
+    <>
+      <path d="M6 8h12l1.2 11a1.8 1.8 0 0 1-1.8 2H6.6a1.8 1.8 0 0 1-1.8-2Z" />
+      <path d="M8.5 10.5V7a3.5 3.5 0 0 1 7 0v3.5" />
+    </>
+  ),
   gift: (
     <>
       <rect x="3.5" y="8" width="17" height="4.5" rx="1.5" />
