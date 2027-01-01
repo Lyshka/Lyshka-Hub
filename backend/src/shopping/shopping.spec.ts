@@ -1,5 +1,6 @@
 import { dueDateFor, nextRemindAt } from './shopping.priority';
 import { ShoppingReminders, buildReminderText } from './shopping.reminders';
+import { ShoppingService } from './shopping.service';
 
 const TZ = 'Europe/Moscow'; // UTC+3
 const at = (local: string) => new Date(`${local}:00+03:00`);
@@ -39,31 +40,48 @@ describe('nextRemindAt', () => {
 });
 
 describe('buildReminderText', () => {
-  const item = (title: string, priority: string, dueDate: string | null = null, note = '') => ({
+  const item = (title: string, priority: string, dueDate: string | null = null) => ({
     title,
     priority,
     dueDate,
-    note,
   });
 
   it('группирует по важности', () => {
     expect(
       buildReminderText(
-        [item('Лампа', 'someday'), item('Молоко', 'urgent', '2027-01-09', '2 л')],
+        [item('Лампа', 'someday'), item('Молоко', 'urgent', '2027-01-09')],
         '2027-01-10',
       ),
     ).toBe(
-      '🛒 Не забудь купить\n\n🔴 Срочно\n• Молоко, 2 л (просрочено на 1 дн.)\n\n⚪️ Когда-нибудь\n• Лампа',
+      '🛒 Не забудь купить\n\n🔴 Срочно\n• Молоко (просрочено на 1 дн.)\n\n⚪️ Когда-нибудь\n• Лампа',
     );
   });
 
   it('длинный список обрезается и влезает в сообщение Telegram', () => {
     const items = Array.from({ length: 20 }, () =>
-      item('т'.repeat(120), 'soon', '2027-01-01', 'з'.repeat(300)),
+      item('т'.repeat(120), 'soon', '2027-01-01'),
     );
     const text = buildReminderText(items, '2027-01-10');
     expect(text).toContain('И ещё 5');
     expect(text.length).toBeLessThan(4096);
+  });
+});
+
+describe('ShoppingService.addItems', () => {
+  it('добавляет список по порядку и пропускает пустые строки', async () => {
+    const createMany = jest.fn();
+    const service = new ShoppingService({
+      shoppingItem: { createMany },
+      userSettings: { findUnique: () => Promise.resolve({ timezone: TZ }) },
+    } as never);
+    await service.addItems(1, { titles: [' Молоко ', '', 'Хлеб  белый'], priority: 'soon' });
+    const { data } = createMany.mock.calls[0][0];
+    expect(data.map((item: { title: string }) => item.title)).toEqual(['Молоко', 'Хлеб белый']);
+    expect(data[0].createdAt < data[1].createdAt).toBe(true);
+
+    await expect(service.addItems(1, { titles: [' '], priority: 'soon' })).rejects.toThrow(
+      'Напиши, что купить',
+    );
   });
 });
 
@@ -72,7 +90,6 @@ describe('ShoppingReminders.remind', () => {
     id,
     userId,
     title: id,
-    note: '',
     priority: 'soon',
     dueDate: '2027-01-13',
     nextRemindAt: at('2027-01-10T10:00'),

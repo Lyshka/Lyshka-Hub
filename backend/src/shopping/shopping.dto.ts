@@ -1,5 +1,17 @@
-import { IsBoolean, IsIn, IsOptional, IsString, MaxLength } from 'class-validator';
+import {
+  ArrayMaxSize,
+  ArrayNotEmpty,
+  IsArray,
+  IsBoolean,
+  IsIn,
+  IsOptional,
+  IsString,
+  MaxLength,
+} from 'class-validator';
 import { SHOPPING_PRIORITIES, type ShoppingPriority } from './shopping.priority';
+
+const MAX_TITLE = 120;
+const MAX_TITLES = 50;
 
 export class ShoppingInitDto {
   @IsOptional()
@@ -7,20 +19,23 @@ export class ShoppingInitDto {
   initData?: string;
 }
 
+/** Сразу несколько покупок с одной важностью. */
+export class ShoppingAddDto extends ShoppingInitDto {
+  @IsArray()
+  @ArrayNotEmpty({ message: 'Напиши, что купить' })
+  @ArrayMaxSize(MAX_TITLES, { message: `За раз можно добавить до ${MAX_TITLES} покупок` })
+  @IsString({ each: true })
+  @MaxLength(MAX_TITLE, { each: true, message: 'Слишком длинное название' })
+  titles!: string[];
+
+  @IsIn(SHOPPING_PRIORITIES)
+  priority!: ShoppingPriority;
+}
+
 export class ShoppingItemDto extends ShoppingInitDto {
-  /** Без id создаётся новая покупка. */
-  @IsOptional()
   @IsString()
-  id?: string;
-
-  @IsString()
-  @MaxLength(120)
+  @MaxLength(MAX_TITLE, { message: 'Слишком длинное название' })
   title!: string;
-
-  @IsOptional()
-  @IsString()
-  @MaxLength(300)
-  note?: string;
 
   @IsIn(SHOPPING_PRIORITIES)
   priority!: ShoppingPriority;

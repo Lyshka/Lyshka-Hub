@@ -288,7 +288,6 @@ export type ShoppingPriorityInfo = {
 export type ShoppingItem = {
   id: string;
   title: string;
-  note: string;
   priority: ShoppingPriority;
   dueDate: string | null;
   daysUntilDue: number | null;
@@ -302,12 +301,9 @@ export type ShoppingOverview = {
   bought: ShoppingItem[];
 };
 
-export type ShoppingItemInput = {
-  id?: string;
-  title: string;
-  note: string;
-  priority: ShoppingPriority;
-};
+export type ShoppingItemInput = { title: string; priority: ShoppingPriority };
+
+export type ShoppingAddInput = { titles: string[]; priority: ShoppingPriority };
 
 const API_BASE = import.meta.env.VITE_API_URL ?? '';
 
@@ -738,8 +734,13 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ initData }),
     }),
-  shoppingSaveItem: (initData: string, data: ShoppingItemInput) =>
-    request<ShoppingOverview>('/api/shopping/items/save', {
+  shoppingAddItems: (initData: string, data: ShoppingAddInput) =>
+    request<ShoppingOverview>('/api/shopping/items/add', {
+      method: 'POST',
+      body: JSON.stringify({ initData, ...data }),
+    }),
+  shoppingSaveItem: (initData: string, id: string, data: ShoppingItemInput) =>
+    request<ShoppingOverview>(`/api/shopping/items/${encodeURIComponent(id)}/save`, {
       method: 'POST',
       body: JSON.stringify({ initData, ...data }),
     }),

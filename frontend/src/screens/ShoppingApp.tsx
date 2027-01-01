@@ -2,7 +2,6 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   api,
   type ShoppingItem,
-  type ShoppingItemInput,
   type ShoppingOverview,
   type ShoppingPriority,
   type ShoppingPriorityInfo,
@@ -21,6 +20,7 @@ import {
   Notice,
   PageHeader,
   SectionHeader,
+  TextArea,
   TextField,
   pluralRu,
 } from '../components/ui';
@@ -41,7 +41,22 @@ const PRIORITY_COLOR: Record<ShoppingPriority, string> = {
   someday: 'var(--app-hint)',
 };
 
+const MAX_TITLE = 120;
+const MAX_TITLES = 50;
+
 /* ───────────────────────── Хелперы ───────────────────────── */
+
+/** Одна строка — одна покупка; маркеры вставленного списка («- », «• ») убираем. */
+function parseTitles(text: string) {
+  return text
+    .split('\n')
+    .map((line) => line.replace(/^\s*[-–—•*]\s+/, '').trim())
+    .filter(Boolean);
+}
+
+function countLabel(count: number) {
+  return `${count} ${pluralRu(count, 'покупка', 'покупки', 'покупок')}`;
+}
 
 function errorText(err: unknown) {
   return err instanceof Error ? err.message : 'Что-то пошло не так';
@@ -103,11 +118,6 @@ function ItemRow({
       >
         {item.title}
       </span>
-      {item.note ? (
-        <span className="mt-0.5 block text-[13px] break-words" style={{ color: 'var(--app-hint)' }}>
-          {item.note}
-        </span>
-      ) : null}
       {item.boughtAt ? (
         <span className="mt-0.5 block text-[12.5px]" style={{ color: 'var(--app-hint)' }}>
           {formatMoment(item.boughtAt)}
@@ -167,37 +177,30 @@ function ItemForm({
   busy,
   onSubmit,
   onDelete,
-  onDone,
 }: {
   item: ShoppingItem | null;
   priorities: ShoppingPriorityInfo[];
   busy: boolean;
-  onSubmit: (input: ShoppingItemInput) => Promise<boolean>;
+  onSubmit: (titles: string[], priority: ShoppingPriority) => void;
   onDelete: () => void;
-  onDone: () => void;
 }) {
   const { haptic } = useTelegram();
   const { toast } = useFeedback();
-  const titleRef = useRef<HTMLInputElement>(null);
-  const [title, setTitle] = useState(item?.title ?? '');
-  const [note, setNote] = useState(item?.note ?? '');
+  const [text, setText] = useState(item?.title ?? '');
   const [priority, setPriority] = useState<ShoppingPriority>(item?.priority ?? 'soon');
 
-  async function submit(addMore: boolean) {
-    if (!title.trim()) {
+  const titles = item ? [text.trim()].filter(Boolean) : parseTitles(text);
+
+  function submit() {
+    const long = titles.find((title) => title.length > MAX_TITLE);
+    if (titles.length === 0) {
       toast({ text: 'Напиши, что купить', tone: 'danger' });
-      return;
-    }
-    const ok = await onSubmit({ id: item?.id, title: title.trim(), note: note.trim(), priority });
-    if (!ok) {
-      return;
-    }
-    if (addMore) {
-      setTitle('');
-      setNote('');
-      titleRef.current?.focus();
+    } else if (titles.length > MAX_TITLES) {
+      toast({ text: `За раз можно добавить до ${MAX_TITLES} покупок`, tone: 'danger' });
+    } else if (long) {
+      toast({ text: `Слишком длинная строка: «${long.slice(0, 30)}…»`, tone: 'danger' });
     } else {
-      onDone();
+      onSubmit(titles, priority);
     }
   }
 
@@ -206,25 +209,26 @@ function ItemForm({
       className="space-y-4 pb-1"
       onSubmit={(event) => {
         event.preventDefault();
-        void submit(false);
+        submit();
       }}
     >
-      <TextField
-        ref={titleRef}
-        label="Что купить"
-        icon="bag"
-        value={title}
-        onChange={(e) => setTitle(e.target.value)}
-        placeholder="Например, молоко"
-        maxLength={120}
-      />
-      <TextField
-        label="Заметка"
-        value={note}
-        onChange={(e) => setNote(e.target.value)}
-        placeholder="Сколько, какой, где — необязательно"
-        maxLength={300}
-      />
+      {item ? (
+        <TextField
+          label="Что купить"
+          icon="bag"
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          maxLength={MAX_TITLE}
+        />
+      ) : (
+        <TextArea
+          label="Что купить — каждая покупка с новой строки"
+          rows={6}
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          placeholder={'Молоко\nХлеб\nКорм коту'}
+        />
+      )}
 
       <div>
         <FieldLabel>Насколько важно</FieldLabel>
@@ -281,24 +285,13 @@ function ItemForm({
 
       <div className="grid gap-2">
         <Button type="submit" size="lg" block loading={busy} icon="check">
-          {item ? 'Сохранить' : 'Добавить'}
+          {item ? 'Сохранить' : titles.length > 1 ? `Добавить ${countLabel(titles.length)}` : 'Добавить'}
         </Button>
         {item ? (
           <Button size="lg" block variant="danger" icon="trash" disabled={busy} onClick={onDelete}>
             Удалить
           </Button>
-        ) : (
-          <Button
-            size="lg"
-            block
-            variant="secondary"
-            icon="plus"
-            disabled={busy}
-            onClick={() => void submit(true)}
-          >
-            Добавить и записать ещё
-          </Button>
-        )}
+        ) : null}
       </div>
     </form>
   );
@@ -380,6 +373,25 @@ export function ShoppingApp({ onBack }: ShoppingAppProps) {
     }
   }
 
+  async function submitForm(
+    item: ShoppingItem | null,
+    titles: string[],
+    priority: ShoppingPriority,
+  ) {
+    const ok = item
+      ? await runBusy(
+          () => api.shoppingSaveItem(initData, item.id, { title: titles[0], priority }),
+          'Сохранено',
+        )
+      : await runBusy(
+          () => api.shoppingAddItems(initData, { titles, priority }),
+          titles.length === 1 ? `Добавлено: ${titles[0]}` : `Добавлено: ${countLabel(titles.length)}`,
+        );
+    if (ok) {
+      closeSheet();
+    }
+  }
+
   async function deleteItem(item: ShoppingItem) {
     const ok = await confirm({
       title: 'Удалить покупку?',
@@ -418,7 +430,7 @@ export function ShoppingApp({ onBack }: ShoppingAppProps) {
         data
           ? items.length === 0
             ? 'Всё куплено'
-            : `${items.length} ${pluralRu(items.length, 'покупка', 'покупки', 'покупок')}${hot ? ` · горит ${hot}` : ''}`
+            : `${countLabel(items.length)}${hot ? ` · горит ${hot}` : ''}`
           : undefined
       }
     />
@@ -553,18 +565,14 @@ export function ShoppingApp({ onBack }: ShoppingAppProps) {
             item={sheet.kind === 'edit' ? sheet.item : null}
             priorities={data.priorities}
             busy={busy}
-            onSubmit={(input) =>
-              runBusy(
-                () => api.shoppingSaveItem(initData, input),
-                input.id ? 'Сохранено' : `Добавлено: ${input.title}`,
-              )
+            onSubmit={(titles, priority) =>
+              void submitForm(sheet.kind === 'edit' ? sheet.item : null, titles, priority)
             }
             onDelete={() => {
               if (sheet.kind === 'edit') {
                 void deleteItem(sheet.item);
               }
             }}
-            onDone={closeSheet}
           />
         ) : null}
       </Sheet>

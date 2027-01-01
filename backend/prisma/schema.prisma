@@ -349,7 +349,6 @@ model ShoppingItem {
   id           String    @id @default(cuid())
   userId       BigInt
   title        String
-  note         String    @default("")
   priority     String
   dueDate      String?
   nextRemindAt DateTime

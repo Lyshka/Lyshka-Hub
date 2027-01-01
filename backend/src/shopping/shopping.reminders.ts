@@ -17,11 +17,9 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 const DAY_START_HOUR = 9;
 const DAY_END_HOUR = 22;
 const MAX_LINES = 15;
-const MAX_NOTE = 60;
 
 type ReminderItem = {
   title: string;
-  note: string;
   priority: string;
   dueDate: string | null;
 };
@@ -53,9 +51,7 @@ export function buildReminderText(items: ReminderItem[], today: string) {
       const meta = PRIORITY_META[item.priority as ShoppingPriority];
       lines.push('', `${meta.emoji} ${meta.label}`);
     }
-    const flat = item.note.replace(/\s+/g, ' ');
-    const note = flat.length > MAX_NOTE ? `${flat.slice(0, MAX_NOTE)}…` : flat;
-    lines.push(`• ${item.title}${note ? `, ${note}` : ''}${dueSuffix(item.dueDate, today)}`);
+    lines.push(`• ${item.title}${dueSuffix(item.dueDate, today)}`);
   }
   if (sorted.length > MAX_LINES) {
     lines.push('', `И ещё ${sorted.length - MAX_LINES} — в приложении.`);

@@ -1,6 +1,11 @@
 import { Body, Controller, Param, Post } from '@nestjs/common';
 import { AuthService } from '../auth/auth.service';
-import { ShoppingBoughtDto, ShoppingInitDto, ShoppingItemDto } from './shopping.dto';
+import {
+  ShoppingAddDto,
+  ShoppingBoughtDto,
+  ShoppingInitDto,
+  ShoppingItemDto,
+} from './shopping.dto';
 import { ShoppingService } from './shopping.service';
 
 @Controller('shopping')
@@ -21,10 +26,17 @@ export class ShoppingController {
     return this.shoppingService.overview(userId);
   }
 
-  @Post('items/save')
-  async saveItem(@Body() dto: ShoppingItemDto) {
+  @Post('items/add')
+  async addItems(@Body() dto: ShoppingAddDto) {
     const userId = await this.userId(dto.initData);
-    await this.shoppingService.saveItem(userId, dto);
+    await this.shoppingService.addItems(userId, dto);
+    return this.shoppingService.overview(userId);
+  }
+
+  @Post('items/:id/save')
+  async saveItem(@Param('id') id: string, @Body() dto: ShoppingItemDto) {
+    const userId = await this.userId(dto.initData);
+    await this.shoppingService.saveItem(userId, id, dto);
     return this.shoppingService.overview(userId);
   }
 

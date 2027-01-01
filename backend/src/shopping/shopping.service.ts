@@ -2,7 +2,7 @@ import { BadRequestException, Injectable, NotFoundException } from '@nestjs/comm
 import { ShoppingItem } from '@prisma/client';
 import { formatYmd } from '../common/calendar';
 import { PrismaService } from '../prisma/prisma.service';
-import { ShoppingItemDto } from './shopping.dto';
+import { ShoppingAddDto, ShoppingItemDto } from './shopping.dto';
 import {
   PRIORITY_META,
   SHOPPING_PRIORITIES,
@@ -13,6 +13,10 @@ import {
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const BOUGHT_LIMIT = 100;
+
+function cleanTitle(value: string) {
+  return value.trim().replace(/\s+/g, ' ');
+}
 
 @Injectable()
 export class ShoppingService {
@@ -43,7 +47,6 @@ export class ShoppingService {
     const serialize = (item: ShoppingItem) => ({
       id: item.id,
       title: item.title,
-      note: item.note,
       priority: item.priority as ShoppingPriority,
       dueDate: item.dueDate,
       daysUntilDue: item.dueDate
@@ -82,41 +85,46 @@ export class ShoppingService {
     return item;
   }
 
-  async saveItem(userId: number, dto: ShoppingItemDto) {
-    const title = dto.title.trim().replace(/\s+/g, ' ');
+  async addItems(userId: number, dto: ShoppingAddDto) {
+    const titles = dto.titles.map(cleanTitle).filter(Boolean);
+    if (titles.length === 0) {
+      throw new BadRequestException('Напиши, что купить');
+    }
+    const now = new Date();
+    const schedule = await this.schedule(userId, dto.priority, now);
+    await this.prisma.shoppingItem.createMany({
+      data: titles.map((title, index) => ({
+        userId: BigInt(userId),
+        title,
+        ...schedule,
+        // Список сортируется по времени добавления: сохраняем порядок строк.
+        createdAt: new Date(now.getTime() + index),
+      })),
+    });
+  }
+
+  async saveItem(userId: number, id: string, dto: ShoppingItemDto) {
+    const title = cleanTitle(dto.title);
     if (!title) {
       throw new BadRequestException('Напиши, что купить');
     }
-    const note = (dto.note ?? '').trim();
-    const { priority } = dto;
-    const current = dto.id ? await this.ownItem(userId, dto.id) : null;
+    const current = await this.ownItem(userId, id);
+    await this.prisma.shoppingItem.update({
+      where: { id },
+      data: {
+        title,
+        ...(current.priority === dto.priority
+          ? {}
+          : await this.schedule(userId, dto.priority, new Date())),
+      },
+    });
+  }
 
-    if (current && current.priority === priority) {
-      await this.prisma.shoppingItem.update({
-        where: { id: current.id },
-        data: { title, note },
-      });
-      return;
-    }
-
-    // Новая покупка или новая важность: срок отсчитывается от сегодня.
-    const now = new Date();
+  /** Новая покупка или новая важность: срок отсчитывается от сегодня. */
+  private async schedule(userId: number, priority: ShoppingPriority, now: Date) {
     const timeZone = await this.timeZone(userId);
     const dueDate = dueDateFor(priority, now, timeZone);
-    const data = {
-      title,
-      note,
-      priority,
-      dueDate,
-      nextRemindAt: nextRemindAt(priority, dueDate, now, timeZone),
-    };
-    if (current) {
-      await this.prisma.shoppingItem.update({ where: { id: current.id }, data });
-    } else {
-      await this.prisma.shoppingItem.create({
-        data: { ...data, userId: BigInt(userId) },
-      });
-    }
+    return { priority, dueDate, nextRemindAt: nextRemindAt(priority, dueDate, now, timeZone) };
   }
 
   async setBought(userId: number, id: string, bought: boolean) {
