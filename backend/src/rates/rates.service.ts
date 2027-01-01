@@ -8,6 +8,7 @@ import { formatYmd, localNowParts } from '../common/calendar';
 import { PrismaService } from '../prisma/prisma.service';
 import { buildDigest, buildSnapshot, formatRate, parseSnapshot } from './rates.digest';
 import { RATE_WATCH_KEY } from './rates.dto';
+import { buildMonths, findPattern } from './rates.history';
 import { fetchPriorbankEurBuy } from './rates.priorbank';
 import { fetchVisaUsdToEur, type VisaUsdEur } from './rates.visa';
 
@@ -19,11 +20,21 @@ const EUR_TTL_MS = MINUTE_MS;
 const VISA_TTL_MS = 30 * MINUTE_MS;
 const VISA_RETRY_MS = 5 * MINUTE_MS;
 const VISA_KEEP_MS = 24 * 60 * MINUTE_MS;
-/** Новый курс Visa появляется ночью — о нём пишем днём. */
+/** Курс старше часа в историю не пишем: источник мог не отвечать. */
+const FRESH_MS = 60 * MINUTE_MS;
+/**
+ * День курса. Visa обновляется ночью, Приорбанк — около 8:30: о новом курсе Visa
+ * пишем днём, а в историю не попадает вчерашний курс, доживший до утра.
+ */
 const DAY_START_HOUR = 9;
 const DAY_END_HOUR = 22;
 
 export const RATES_SEEN_PREFIX = 'rates:seen:';
+
+function isDaytime() {
+  const { hour } = localNowParts(TIME_ZONE);
+  return hour >= DAY_START_HOUR && hour < DAY_END_HOUR;
+}
 
 @Injectable()
 export class RatesService {
@@ -47,18 +58,28 @@ export class RatesService {
       this.getEurBuy(),
       this.ensureWatch(userId),
     ]);
-    const row = await this.prisma.cardRateSnapshot.findUnique({ where: { id: SNAPSHOT_ID } });
+    const today = formatYmd(new Date(), TIME_ZONE);
+    const days = await this.prisma.payoutDay.findMany({ orderBy: { date: 'asc' } });
+    const before = days.filter((day) => day.date < today).at(-1);
+    const months = buildMonths(
+      days.map((day) => ({
+        date: day.date,
+        visa: day.bestVisaRate,
+        eurBuy: day.bestEurBuy,
+        total: day.bestVisaRate * day.bestEurBuy,
+      })),
+    );
 
     return {
-      visa: visa
-        ? {
-            rate: visa.rate,
-            // Запасной курс с прошлым курсом Visa не сравниваем.
-            previous: visa.source === 'visa' ? (row?.prevVisaRate ?? null) : null,
-            source: visa.source,
-          }
-        : null,
-      eurBuy: eurBuy != null ? { rate: eurBuy, previous: row?.prevEurBuy ?? null } : null,
+      visa: visa ? { rate: visa.rate, source: visa.source } : null,
+      eurBuy,
+      // Запасной курс с прошлым курсом Visa не сравниваем.
+      previous:
+        before && visa?.source === 'visa'
+          ? { date: before.date, visa: before.visaRate, eurBuy: before.eurBuy }
+          : null,
+      months,
+      pattern: findPattern(months, today.slice(0, 7)),
       watch: this.serializeWatch(watch, eurBuy),
     };
   }
@@ -111,8 +132,7 @@ export class RatesService {
       return;
     }
     const onlyVisaChanged = snapshot === buildSnapshot({ ...notified, visa: rates.visa });
-    const { hour } = localNowParts(TIME_ZONE);
-    if (onlyVisaChanged && (hour < DAY_START_HOUR || hour >= DAY_END_HOUR)) {
+    if (onlyVisaChanged && !isDaytime()) {
       return;
     }
 
@@ -129,11 +149,40 @@ export class RatesService {
     }
 
     if (sent || subscribers.length === 0) {
-      await this.prisma.cardRateSnapshot.update({
+      await this.prisma.cardRateSnapshot.upsert({
         where: { id: SNAPSHOT_ID },
-        data: { notifiedSnapshot: snapshot },
+        create: { id: SNAPSHOT_ID, notifiedSnapshot: snapshot },
+        update: { notifiedSnapshot: snapshot },
       });
     }
+  }
+
+  /** Копит историю: последний и самый выгодный курс каждого дня. */
+  @Cron('*/5 * * * *', { timeZone: TIME_ZONE })
+  async recordDay() {
+    if (!isDaytime()) {
+      return;
+    }
+    const [visa, eurBuy] = await Promise.all([this.getVisa(), this.getEurBuy()]);
+    const now = Date.now();
+    if (
+      visa?.source !== 'visa' ||
+      eurBuy == null ||
+      now - this.visaAt > FRESH_MS ||
+      now - this.eurAt > FRESH_MS
+    ) {
+      return;
+    }
+    const date = formatYmd(new Date(), TIME_ZONE);
+    const current = { visaRate: visa.rate, eurBuy };
+    const best = { bestVisaRate: visa.rate, bestEurBuy: eurBuy };
+    const row = await this.prisma.payoutDay.findUnique({ where: { date } });
+    const improved = !row || visa.rate * eurBuy > row.bestVisaRate * row.bestEurBuy;
+    await this.prisma.payoutDay.upsert({
+      where: { date },
+      create: { date, ...current, ...best },
+      update: improved ? { ...current, ...best } : current,
+    });
   }
 
   @Cron('*/5 * * * *', { timeZone: TIME_ZONE })
@@ -207,7 +256,6 @@ export class RatesService {
     if (fresh != null) {
       this.eurBuy = fresh;
       this.eurAt = Date.now();
-      await this.remember('eurBuy', 'prevEurBuy', fresh);
     }
     return this.eurBuy;
   }
@@ -223,31 +271,11 @@ export class RatesService {
     if (fresh?.source === 'visa') {
       this.visa = fresh;
       this.visaAt = now;
-      await this.remember('visaRate', 'prevVisaRate', fresh.rate);
     } else if (fresh && now - this.visaAt > VISA_KEEP_MS) {
       // Сайт Visa не ответил: сегодняшний курс Visa точнее запасного.
       this.visa = fresh;
     }
     return this.visa;
-  }
-
-  /** Сохраняет курс, а прежний переносит в «было». */
-  private async remember(
-    column: 'eurBuy' | 'visaRate',
-    previousColumn: 'prevEurBuy' | 'prevVisaRate',
-    value: number,
-  ) {
-    const row = await this.prisma.cardRateSnapshot.findUnique({ where: { id: SNAPSHOT_ID } });
-    const stored = row?.[column] ?? null;
-    if (stored != null && formatRate(stored) === formatRate(value)) {
-      return;
-    }
-    const data = { [column]: value, [previousColumn]: stored };
-    await this.prisma.cardRateSnapshot.upsert({
-      where: { id: SNAPSHOT_ID },
-      create: { id: SNAPSHOT_ID, ...data },
-      update: data,
-    });
   }
 
   private serializeWatch(watch: RateWatch, value: number | null) {

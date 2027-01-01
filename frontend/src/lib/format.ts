@@ -17,3 +17,11 @@ export function formatInterval(days: number) {
   }
   return `раз в ${days} ${pluralRu(days, 'день', 'дня', 'дней')}`;
 }
+
+/** Курс: до 4 знаков после точки, без лишних нулей. */
+export function formatRate(value: number | null | undefined) {
+  if (value == null || !Number.isFinite(value)) {
+    return '—';
+  }
+  return value.toFixed(4).replace(/0+$/, '').replace(/\.$/, '');
+}

@@ -8,6 +8,7 @@ import { AppIconTile } from '../components/AppIcon';
 import { useFeedback } from '../components/feedback';
 import { Icon } from '../components/Icon';
 import { Shell, type ShellTab } from '../components/Shell';
+import { formatRate } from '../lib/format';
 import {
   Badge,
   Button,
@@ -19,20 +20,14 @@ import {
   Switch,
   TextField,
 } from '../components/ui';
+import { RatesHistory, formatDay } from './RatesHistory';
 import { useTelegram } from '../telegram/TelegramProvider';
 
 type RatesAppProps = {
   onBack: () => void;
 };
 
-type Tab = 'rates' | 'calc' | 'alerts';
-
-function formatRate(value: number | null | undefined) {
-  if (value == null || !Number.isFinite(value)) {
-    return '—';
-  }
-  return value.toFixed(4).replace(/0+$/, '').replace(/\.$/, '');
-}
+type Tab = 'rates' | 'calc' | 'history' | 'alerts';
 
 function formatMoney(value: number | null | undefined, digits = 2) {
   if (value == null || !Number.isFinite(value)) {
@@ -44,19 +39,31 @@ function formatMoney(value: number | null | undefined, digits = 2) {
   }).format(value);
 }
 
-function DeltaBadge({ rate, previous }: { rate: number; previous: number | null }) {
-  if (previous == null || formatRate(previous) === formatRate(rate)) {
+/**
+ * Сравнение с прошлым днём. «Лучше/хуже» (и цвет) — только у итога:
+ * важно, сколько рублей придёт, а не каждый курс сам по себе.
+ */
+function Delta({
+  rate,
+  previous,
+  rated,
+}: {
+  rate: number | null | undefined;
+  previous: number | null | undefined;
+  rated?: boolean;
+}) {
+  if (rate == null || previous == null || formatRate(previous) === formatRate(rate)) {
     return null;
   }
-  // Оба курса чем выше, тем больше рублей придёт на карту.
   const up = rate > previous;
   return (
     <span className="mt-1.5 flex flex-wrap items-center gap-1.5">
-      <Badge tone={up ? 'success' : 'danger'}>
+      <Badge tone={rated ? (up ? 'success' : 'danger') : 'neutral'}>
         <Icon name={up ? 'arrowUp' : 'arrowDown'} size={12} strokeWidth={2.6} />
         <span className="tabular">
           {up ? '+' : ''}
           {formatRate(rate - previous)}
+          {rated ? (up ? ' лучше' : ' хуже') : ''}
         </span>
       </Badge>
       <span className="tabular text-[11px]" style={{ color: 'var(--app-hint)' }}>
@@ -87,6 +94,7 @@ export function RatesApp({ onBack }: RatesAppProps) {
     () => [
       { id: 'rates', label: 'Курсы', icon: 'chart' },
       { id: 'calc', label: 'Калькулятор', icon: 'calculator' },
+      { id: 'history', label: 'История', icon: 'calendar' },
       { id: 'alerts', label: 'Планка', icon: 'target' },
     ],
     [],
@@ -189,6 +197,8 @@ export function RatesApp({ onBack }: RatesAppProps) {
 
   const visa = data?.visa ?? null;
   const eurBuy = data?.eurBuy ?? null;
+  const previous = data?.previous ?? null;
+  const total = visa && eurBuy != null ? visa.rate * eurBuy : null;
   const watch = data?.watch ?? null;
   const savedThreshold = watch?.threshold == null ? '' : String(watch.threshold);
   const thresholdText = draft ?? savedThreshold;
@@ -240,11 +250,19 @@ export function RatesApp({ onBack }: RatesAppProps) {
                 За 1 доллар
               </p>
               <p className="font-display tabular mt-1 text-[2.4rem] leading-none font-semibold">
-                {formatRate(visa && eurBuy ? visa.rate * eurBuy.rate : null)}
+                {formatRate(total)}
                 <span className="ml-1.5 text-lg" style={{ color: 'var(--app-hint)' }}>
                   BYN
                 </span>
               </p>
+              {previous ? (
+                <>
+                  <Delta rate={total} previous={previous.visa * previous.eurBuy} rated />
+                  <p className="mt-1.5 text-[11.5px]" style={{ color: 'var(--app-hint)' }}>
+                    По сравнению с {formatDay(previous.date)}
+                  </p>
+                </>
+              ) : null}
             </div>
             <div className="px-5 pb-2">
               {[
@@ -252,13 +270,15 @@ export function RatesApp({ onBack }: RatesAppProps) {
                   icon: 'swap' as const,
                   title: 'Visa',
                   hint: visa?.source === 'fallback' ? 'USD → EUR · запасной курс' : 'USD → EUR',
-                  quote: visa,
+                  rate: visa?.rate,
+                  previous: previous?.visa,
                 },
                 {
                   icon: 'chart' as const,
                   title: 'Приорбанк',
                   hint: 'EUR → BYN, покупка по карте',
-                  quote: eurBuy,
+                  rate: eurBuy,
+                  previous: previous?.eurBuy,
                 },
               ].map((row) => (
                 <div
@@ -272,12 +292,10 @@ export function RatesApp({ onBack }: RatesAppProps) {
                     <p className="text-[12.5px]" style={{ color: 'var(--app-hint)' }}>
                       {row.hint}
                     </p>
-                    {row.quote ? (
-                      <DeltaBadge rate={row.quote.rate} previous={row.quote.previous} />
-                    ) : null}
+                    <Delta rate={row.rate} previous={row.previous} />
                   </div>
                   <span className="font-display tabular text-[1.35rem] font-semibold">
-                    {formatRate(row.quote?.rate)}
+                    {formatRate(row.rate)}
                   </span>
                 </div>
               ))}
@@ -400,6 +418,10 @@ export function RatesApp({ onBack }: RatesAppProps) {
               </Card>
             ) : null}
           </div>
+        ) : null}
+
+        {data && tab === 'history' ? (
+          <RatesHistory months={data.months} pattern={data.pattern} />
         ) : null}
 
         {watch && tab === 'alerts' ? (

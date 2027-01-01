@@ -106,10 +106,30 @@ export type RatesWatch = {
   mutedToday: boolean;
 };
 
+export type RatesDay = { date: string; visa: number; eurBuy: number; total: number };
+
+export type RatesMonth = {
+  /** YYYY-MM */
+  month: string;
+  days: RatesDay[];
+  best: RatesDay;
+  bestCount: number;
+};
+
 /** Только курсы, из которых складывается вывод: Visa USD → EUR и покупка EUR в Приорбанке. */
 export type RatesOverview = {
-  visa: { rate: number; previous: number | null; source: 'visa' | 'fallback' } | null;
-  eurBuy: { rate: number; previous: number | null } | null;
+  visa: { rate: number; source: 'visa' | 'fallback' } | null;
+  eurBuy: number | null;
+  /** Курсы прошлого записанного дня. */
+  previous: { date: string; visa: number; eurBuy: number } | null;
+  /** Свежий месяц первый. */
+  months: RatesMonth[];
+  pattern: {
+    ready: boolean;
+    months: number;
+    needMonths: number;
+    counts: Record<'start' | 'middle' | 'end', number>;
+  };
   watch: RatesWatch;
 };
 

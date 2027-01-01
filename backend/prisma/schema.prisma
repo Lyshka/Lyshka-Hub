@@ -264,7 +264,7 @@ model RateWatch {
   @@index([enabled])
 }
 
-/// Используются eurBuy и visaRate (из них считается вывод) с их prev*; остальные курсы — старые, не обновляются.
+/// Используется только notifiedSnapshot — о каких курсах уже написал бот; остальные поля старые, не обновляются.
 model CardRateSnapshot {
   id               String   @id @default("priorbank-card")
   usdBuy           Float?
@@ -279,10 +279,18 @@ model CardRateSnapshot {
   prevEurSell      Float?
   prevDate         String?
   prevTime         String?
-  visaRate         Float?
-  prevVisaRate     Float?
   notifiedSnapshot String?
   updatedAt        DateTime @updatedAt
+}
+
+/// Курс вывода по дням (дата по Минску): последний и лучший за день.
+model PayoutDay {
+  date         String   @id
+  visaRate     Float
+  eurBuy       Float
+  bestVisaRate Float
+  bestEurBuy   Float
+  updatedAt    DateTime @updatedAt
 }
 
 model GiftPerson {

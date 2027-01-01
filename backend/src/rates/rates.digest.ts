@@ -19,15 +19,16 @@ export function parseSnapshot(snapshot: string | null | undefined): PayoutRates 
   return { visa: read('visa'), eurBuy: read('eur') };
 }
 
-/** Все три числа чем больше, тем выгоднее: на карту придёт больше рублей. */
-function line(label: string, value: number, previous: number | null) {
+/** Оценка «лучше/хуже» — только для итога: важно, сколько рублей придёт, а не каждый курс сам по себе. */
+function line(label: string, value: number, previous: number | null, rated = false) {
   const text = `${label}: ${formatRate(value)}`;
   if (previous == null || formatRate(previous) === formatRate(value)) {
     return text;
   }
   const delta = value - previous;
-  const change = delta > 0 ? `↑ +${formatRate(delta)} лучше` : `↓ ${formatRate(delta)} хуже`;
-  return `${text} (было ${formatRate(previous)}, ${change})`;
+  const change = delta > 0 ? `↑ +${formatRate(delta)}` : `↓ ${formatRate(delta)}`;
+  const rating = rated ? (delta > 0 ? ' лучше' : ' хуже') : '';
+  return `${text} (было ${formatRate(previous)}, ${change}${rating})`;
 }
 
 export function buildDigest(rates: PayoutRates, previous: PayoutRates): string {
@@ -42,7 +43,7 @@ export function buildDigest(rates: PayoutRates, previous: PayoutRates): string {
   if (visa != null && eurBuy != null) {
     const before =
       previous.visa != null && previous.eurBuy != null ? previous.visa * previous.eurBuy : null;
-    lines.push('', line('Итого за 1 USD, BYN', visa * eurBuy, before));
+    lines.push('', line('Итого за 1 USD, BYN', visa * eurBuy, before, true));
   }
   return lines.join('\n');
 }
