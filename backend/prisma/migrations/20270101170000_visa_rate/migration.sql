@@ -1,0 +1,3 @@
+-- AlterTable
+ALTER TABLE "CardRateSnapshot" ADD COLUMN "visaRate" DOUBLE PRECISION,
+ADD COLUMN "prevVisaRate" DOUBLE PRECISION;

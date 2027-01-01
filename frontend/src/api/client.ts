@@ -99,58 +99,27 @@ export type AdminOverview = {
   users: AdminUser[];
 };
 
-export type RatesQuote = {
-  buy: number;
-  sell: number;
-  date: string | null;
-  time: string | null;
-  previousBuy: number | null;
-  previousSell: number | null;
-  previousDate: string | null;
-  previousTime: string | null;
-  buyDelta: number | null;
-  sellDelta: number | null;
-};
-
 export type RatesWatch = {
-  id: string;
-  key: string;
-  title: string;
-  currency: 'USD' | 'EUR' | null;
-  side: 'buy' | 'sell' | null;
   enabled: boolean;
   threshold: number | null;
   value: number | null;
   mutedToday: boolean;
 };
 
+/** Только курсы, из которых складывается вывод: Visa USD → EUR и покупка EUR в Приорбанке. */
 export type RatesOverview = {
-  rates: {
-    usd: RatesQuote | null;
-    eur: RatesQuote | null;
-  };
-  watches: RatesWatch[];
-  commissionRate: number;
+  visa: { rate: number; previous: number | null; source: 'visa' | 'fallback' } | null;
+  eurBuy: { rate: number; previous: number | null } | null;
+  watch: RatesWatch;
 };
 
 export type RatesCalcResult =
   | {
       ok: true;
       amountUsd: number;
-      visa: {
-        rate: number;
-        source: 'visa' | 'fallback';
-        asOf: string | null;
-      };
+      visa: { rate: number; source: 'visa' | 'fallback' };
       eurAmount: number;
-      priorbank: {
-        eurBuy: number;
-        date: string | null;
-        time: string | null;
-      };
-      bynAmount: number;
-      commissionRate: number;
-      commission: number;
+      eurBuy: number;
       total: number;
     }
   | {
@@ -681,19 +650,12 @@ export const api = {
     }),
   ratesWatch: (
     initData: string,
-    data: {
-      key: string;
-      enabled?: boolean;
-      threshold?: number | null;
-    },
+    data: { enabled?: boolean; threshold?: number | null },
   ) =>
-    request<{ rates: RatesOverview['rates']; watch: RatesWatch }>(
-      '/api/rates/watch',
-      {
-        method: 'POST',
-        body: JSON.stringify({ initData, ...data }),
-      },
-    ),
+    request<RatesWatch>('/api/rates/watch', {
+      method: 'POST',
+      body: JSON.stringify({ initData, ...data }),
+    }),
   ratesCalc: (initData: string, amountUsd: number) =>
     request<RatesCalcResult>('/api/rates/calc', {
       method: 'POST',

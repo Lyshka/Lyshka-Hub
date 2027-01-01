@@ -264,6 +264,7 @@ model RateWatch {
   @@index([enabled])
 }
 
+/// Используются eurBuy и visaRate (из них считается вывод) с их prev*; остальные курсы — старые, не обновляются.
 model CardRateSnapshot {
   id               String   @id @default("priorbank-card")
   usdBuy           Float?
@@ -278,6 +279,8 @@ model CardRateSnapshot {
   prevEurSell      Float?
   prevDate         String?
   prevTime         String?
+  visaRate         Float?
+  prevVisaRate     Float?
   notifiedSnapshot String?
   updatedAt        DateTime @updatedAt
 }

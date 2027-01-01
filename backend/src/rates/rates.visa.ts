@@ -4,6 +4,8 @@ export type VisaUsdEur = {
   asOf?: string;
 };
 
+const TIMEOUT_MS = 10_000;
+
 function formatVisaDate(date = new Date()): string {
   const month = String(date.getUTCMonth() + 1).padStart(2, '0');
   const day = String(date.getUTCDate()).padStart(2, '0');
@@ -119,6 +121,7 @@ async function fetchJson(url: string): Promise<Record<string, unknown> | null> {
   try {
     const response = await fetch(url, {
       method: 'GET',
+      signal: AbortSignal.timeout(TIMEOUT_MS),
       headers: {
         Accept: 'application/json,text/plain,*/*',
         'User-Agent': 'Mozilla/5.0',
@@ -150,9 +153,8 @@ async function fetchViaJina(
     try {
       const response = await fetch(proxyUrl, {
         method: 'GET',
-        headers: {
-          'User-Agent': 'Mozilla/5.0',
-        },
+        // Без User-Agent браузера: с ним r.jina.ai отвечает 403.
+        signal: AbortSignal.timeout(TIMEOUT_MS),
       });
       if (!response.ok) {
         continue;
@@ -212,6 +214,7 @@ async function fetchFallbackUsdEur(): Promise<VisaUsdEur | null> {
   try {
     const response = await fetch(
       'https://api.frankfurter.app/latest?from=USD&to=EUR',
+      { signal: AbortSignal.timeout(TIMEOUT_MS) },
     );
     if (!response.ok) {
       return null;

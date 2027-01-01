@@ -25,18 +25,15 @@ export class RatesController {
       dto.initData ?? '',
       'rates',
     );
-    return this.ratesService.updateWatch(session.user.id, dto.key, {
+    return this.ratesService.updateWatch(session.user.id, {
       enabled: dto.enabled,
-      threshold: dto.threshold ?? undefined,
+      threshold: dto.threshold,
     });
   }
 
   @Post('calc')
   async calc(@Body() dto: RatesCalcDto) {
-    const session = await this.authService.authenticateApp(
-      dto.initData ?? '',
-      'rates',
-    );
-    return this.ratesService.calculate(session.user.id, dto.amountUsd);
+    await this.authService.authenticateApp(dto.initData ?? '', 'rates');
+    return this.ratesService.calculate(dto.amountUsd);
   }
 }

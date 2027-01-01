@@ -1,51 +1,39 @@
 import { Injectable } from '@nestjs/common';
 import { Cron } from '@nestjs/schedule';
+import { RateWatch } from '@prisma/client';
 import { Markup } from 'telegraf';
 import { AppsService } from '../apps/apps.service';
 import { BotService } from '../bot/bot.service';
-import { formatYmd } from '../common/calendar';
+import { formatYmd, localNowParts } from '../common/calendar';
 import { PrismaService } from '../prisma/prisma.service';
-import {
-  fetchPriorbankCardRates,
-  type CardQuote,
-  type CardRates,
-} from './rates.priorbank';
-import {
-  RATE_ALERT_KEYS,
-  RATE_WATCH_KEYS,
-  type RateAlertKey,
-  type RateWatchKey,
-} from './rates.dto';
-import { fetchVisaUsdToEur } from './rates.visa';
+import { buildDigest, buildSnapshot, formatRate, parseSnapshot } from './rates.digest';
+import { RATE_WATCH_KEY } from './rates.dto';
+import { fetchPriorbankEurBuy } from './rates.priorbank';
+import { fetchVisaUsdToEur, type VisaUsdEur } from './rates.visa';
 
 const TIME_ZONE = 'Europe/Minsk';
-const COMMISSION_RATE = 0;
+const SNAPSHOT_ID = 'priorbank-card';
+const MINUTE_MS = 60_000;
+const EUR_TTL_MS = MINUTE_MS;
+/** Visa меняет курс раз в сутки; запасной источник перепроверяем чаще. */
+const VISA_TTL_MS = 30 * MINUTE_MS;
+const VISA_RETRY_MS = 5 * MINUTE_MS;
+const VISA_KEEP_MS = 24 * 60 * MINUTE_MS;
+/** Новый курс Visa появляется ночью — о нём пишем днём. */
+const DAY_START_HOUR = 9;
+const DAY_END_HOUR = 22;
 
 export const RATES_SEEN_PREFIX = 'rates:seen:';
 
-const WATCH_META: Record<
-  RateWatchKey,
-  { currency: 'USD' | 'EUR'; side: 'buy' | 'sell'; title: string }
-> = {
-  usd_buy: { currency: 'USD', side: 'buy', title: 'USD' },
-  usd_sell: { currency: 'USD', side: 'sell', title: 'USD продажа' },
-  eur_buy: { currency: 'EUR', side: 'buy', title: 'EUR' },
-  eur_sell: { currency: 'EUR', side: 'sell', title: 'EUR продажа' },
-};
-
-type RateState = {
-  current: CardRates;
-  previous: CardRates | null;
-  changed: boolean;
-};
-
 @Injectable()
 export class RatesService {
-  private cachedRates: CardRates | null = null;
-  private cachedAt = 0;
-  private cachedPrevious: CardRates | null = null;
-  private readonly activeKeys = new Set<RateWatchKey>();
-  private readonly lastAlertSentAt = new Map<string, number>();
+  private eurBuy: number | null = null;
+  private eurAt = 0;
+  private visa: VisaUsdEur | null = null;
+  private visaAt = 0;
+  private visaCheckedAt = 0;
+  private thresholdReached = false;
+  private readonly lastAlertSentAt = new Map<number, number>();
 
   constructor(
     private readonly prisma: PrismaService,
@@ -54,117 +42,82 @@ export class RatesService {
   ) {}
 
   async overview(userId: number) {
-    const [state, watches] = await Promise.all([
-      this.getRateState(),
-      this.ensureWatches(userId),
+    const [visa, eurBuy, watch] = await Promise.all([
+      this.getVisa(),
+      this.getEurBuy(),
+      this.ensureWatch(userId),
     ]);
+    const row = await this.prisma.cardRateSnapshot.findUnique({ where: { id: SNAPSHOT_ID } });
 
     return {
-      rates: this.serializeRates(state?.current ?? null, state?.previous ?? null),
-      watches: watches
-        .filter((watch) => this.isAlertKey(watch.key))
-        .map((watch) => this.serializeWatch(watch, state?.current ?? null)),
-      commissionRate: COMMISSION_RATE,
+      visa: visa
+        ? {
+            rate: visa.rate,
+            // Запасной курс с прошлым курсом Visa не сравниваем.
+            previous: visa.source === 'visa' ? (row?.prevVisaRate ?? null) : null,
+            source: visa.source,
+          }
+        : null,
+      eurBuy: eurBuy != null ? { rate: eurBuy, previous: row?.prevEurBuy ?? null } : null,
+      watch: this.serializeWatch(watch, eurBuy),
     };
   }
 
-  async updateWatch(
-    userId: number,
-    key: RateAlertKey,
-    data: { enabled?: boolean; threshold?: number | null },
-  ) {
-    await this.ensureWatches(userId);
-
+  async updateWatch(userId: number, data: { enabled?: boolean; threshold?: number | null }) {
+    await this.ensureWatch(userId);
     const updated = await this.prisma.rateWatch.update({
-      where: {
-        userId_key: {
-          userId: BigInt(userId),
-          key,
-        },
-      },
-      data: {
-        ...(typeof data.enabled === 'boolean' ? { enabled: data.enabled } : {}),
-        ...(data.threshold !== undefined
-          ? { threshold: data.threshold }
-          : {}),
-      },
+      where: { userId_key: { userId: BigInt(userId), key: RATE_WATCH_KEY } },
+      data: { enabled: data.enabled, threshold: data.threshold },
     });
-
-    const state = await this.getRateState();
-    return {
-      rates: this.serializeRates(state?.current ?? null, state?.previous ?? null),
-      watch: this.serializeWatch(updated, state?.current ?? null),
-    };
+    return this.serializeWatch(updated, await this.getEurBuy());
   }
 
-  async calculate(_userId: number, amountUsd: number) {
-    const [visa, cardRates] = await Promise.all([
-      fetchVisaUsdToEur(amountUsd),
-      this.getCardRates(true),
-    ]);
-
-    if (!visa || !cardRates?.eur) {
-      return {
-        ok: false as const,
-        error: 'Не удалось получить курсы для расчёта',
-      };
+  async calculate(amountUsd: number) {
+    const [visa, eurBuy] = await Promise.all([this.getVisa(), this.getEurBuy(true)]);
+    if (!visa || eurBuy == null) {
+      return { ok: false as const, error: 'Не удалось получить курсы для расчёта' };
     }
-
     const eurAmount = amountUsd * visa.rate;
-    const eurBuy = cardRates.eur.buy;
-    const bynAmount = eurAmount * eurBuy;
-    const total = bynAmount;
-
     return {
       ok: true as const,
       amountUsd,
-      visa: {
-        rate: visa.rate,
-        source: visa.source,
-        asOf: visa.asOf ?? null,
-      },
+      visa: { rate: visa.rate, source: visa.source },
       eurAmount,
-      priorbank: {
-        eurBuy,
-        date: cardRates.eur.date ?? null,
-        time: cardRates.eur.time ?? null,
-      },
-      bynAmount,
-      commissionRate: COMMISSION_RATE,
-      commission: 0,
-      total,
+      eurBuy,
+      total: eurAmount * eurBuy,
     };
   }
 
-  muteWatchForToday(userId: number, key: RateWatchKey) {
-    const today = formatYmd(new Date(), TIME_ZONE);
+  muteWatchForToday(userId: number) {
     return this.prisma.rateWatch.updateMany({
-      where: {
-        userId: BigInt(userId),
-        key,
-      },
-      data: { mutedOn: today },
+      where: { userId: BigInt(userId), key: RATE_WATCH_KEY },
+      data: { mutedOn: formatYmd(new Date(), TIME_ZONE) },
     });
   }
 
   @Cron('0 * * * *', { timeZone: TIME_ZONE })
   async sendHourlyDigest() {
-    const state = await this.getRateState(true);
-    if (!state?.current.usd && !state?.current.eur) {
+    const [visa, eurBuy] = await Promise.all([this.getVisa(), this.getEurBuy(true)]);
+    if (eurBuy == null) {
+      return;
+    }
+    const row = await this.prisma.cardRateSnapshot.findUnique({ where: { id: SNAPSHOT_ID } });
+    const notified = parseSnapshot(row?.notifiedSnapshot);
+    // Запасной курс — не повод писать: оставляем последний известный курс Visa.
+    const rates = { visa: visa?.source === 'visa' ? visa.rate : notified.visa, eurBuy };
+
+    const snapshot = buildSnapshot(rates);
+    if (snapshot === buildSnapshot(notified)) {
+      return;
+    }
+    const onlyVisaChanged = snapshot === buildSnapshot({ ...notified, visa: rates.visa });
+    const { hour } = localNowParts(TIME_ZONE);
+    if (onlyVisaChanged && (hour < DAY_START_HOUR || hour >= DAY_END_HOUR)) {
       return;
     }
 
-    const snapshot = this.buildRatesSnapshot(state.current);
-    const row = await this.prisma.cardRateSnapshot.findUnique({
-      where: { id: 'priorbank-card' },
-    });
-    if (row?.notifiedSnapshot === snapshot) {
-      return;
-    }
-
-    const text = this.buildDigestMessage(state.current, state.previous);
+    const text = buildDigest(rates, notified);
     const subscribers = await this.appsService.listSubscriberIds('rates');
-
     let sent = false;
     for (const chatId of subscribers) {
       try {
@@ -177,487 +130,132 @@ export class RatesService {
 
     if (sent || subscribers.length === 0) {
       await this.prisma.cardRateSnapshot.update({
-        where: { id: 'priorbank-card' },
-        data: { notifiedSnapshot: snapshot, updatedAt: new Date() },
+        where: { id: SNAPSHOT_ID },
+        data: { notifiedSnapshot: snapshot },
       });
     }
   }
 
   @Cron('*/5 * * * *', { timeZone: TIME_ZONE })
   async checkThresholds() {
-    const rates = await this.getCardRates(true);
-    if (!rates) {
+    const eurBuy = await this.getEurBuy(true);
+    if (eurBuy == null) {
       return;
     }
-
-    const watches = await this.prisma.rateWatch.findMany({
-      where: {
-        enabled: true,
-        threshold: { not: null },
-      },
+    const reached = await this.prisma.rateWatch.findMany({
+      where: { key: RATE_WATCH_KEY, enabled: true, threshold: { lte: eurBuy } },
     });
-
-    const newlyTriggered: Array<{
-      userId: number;
-      key: RateAlertKey;
-      threshold: number;
-      value: number;
-    }> = [];
-
-    this.activeKeys.clear();
-
-    for (const watch of watches) {
-      if (!this.isAlertKey(watch.key) || watch.threshold == null) {
-        continue;
-      }
-      const value = this.readWatchValue(watch.key, rates);
-      if (value == null || value < watch.threshold) {
-        continue;
-      }
-
-      this.activeKeys.add(watch.key);
-      newlyTriggered.push({
-        userId: Number(watch.userId),
-        key: watch.key,
-        threshold: watch.threshold,
-        value,
-      });
-    }
-
-    for (const item of newlyTriggered) {
-      await this.sendWatchAlert(item, rates);
+    this.thresholdReached = reached.length > 0;
+    for (const watch of reached) {
+      await this.sendWatchAlert(watch, eurBuy);
     }
   }
 
   @Cron('* * * * *', { timeZone: TIME_ZONE })
   async sendMinuteAlerts() {
-    if (this.activeKeys.size === 0) {
-      return;
-    }
-
-    const rates = await this.getCardRates(true);
-    if (!rates) {
-      return;
-    }
-
-    const keys = [...this.activeKeys];
-    const watches = await this.prisma.rateWatch.findMany({
-      where: {
-        enabled: true,
-        key: { in: keys },
-        threshold: { not: null },
-      },
-    });
-
-    this.activeKeys.clear();
-
-    for (const watch of watches) {
-      if (!this.isAlertKey(watch.key) || watch.threshold == null) {
-        continue;
-      }
-      const value = this.readWatchValue(watch.key, rates);
-      if (value == null || value < watch.threshold) {
-        continue;
-      }
-      this.activeKeys.add(watch.key);
-      await this.sendWatchAlert(
-        {
-          userId: Number(watch.userId),
-          key: watch.key,
-          threshold: watch.threshold,
-          value,
-        },
-        rates,
-      );
+    if (this.thresholdReached) {
+      await this.checkThresholds();
     }
   }
 
-  private async sendWatchAlert(
-    item: {
-      userId: number;
-      key: RateAlertKey;
-      threshold: number;
-      value: number;
-    },
-    rates: CardRates,
-  ) {
-    const today = formatYmd(new Date(), TIME_ZONE);
-    const watch = await this.prisma.rateWatch.findUnique({
-      where: {
-        userId_key: {
-          userId: BigInt(item.userId),
-          key: item.key,
-        },
-      },
-    });
-    if (!watch || !watch.enabled || watch.mutedOn === today) {
+  private async sendWatchAlert(watch: RateWatch, eurBuy: number) {
+    if (watch.threshold == null || watch.mutedOn === formatYmd(new Date(), TIME_ZONE)) {
       return;
     }
-
-    const dedupeKey = `${item.userId}:${item.key}`;
+    const userId = Number(watch.userId);
     const now = Date.now();
-    const last = this.lastAlertSentAt.get(dedupeKey) ?? 0;
-    if (now - last < 50_000) {
+    if (now - (this.lastAlertSentAt.get(userId) ?? 0) < 50_000) {
       return;
     }
-
-    const meta = WATCH_META[item.key];
-    const quote = meta.currency === 'USD' ? rates.usd : rates.eur;
-    const text = [
-      `Приорбанк — ${meta.title} покупка выше планки`,
-      '',
-      `Покупка: ${this.formatRate(item.value)} BYN`,
-      `Планка: ${this.formatRate(item.threshold)} BYN`,
-      quote
-        ? `Продажа: ${this.formatRate(quote.sell)} BYN`
-        : null,
-      quote?.date
-        ? `Обновлено: ${quote.date}${quote.time ? ` ${quote.time}` : ''}`
-        : null,
-    ]
-      .filter(Boolean)
-      .join('\n');
-
-    const extra = Markup.inlineKeyboard([
-      Markup.button.callback(
-        'Увидел, хватит на сегодня',
-        `${RATES_SEEN_PREFIX}${item.key}`,
-      ),
-    ]);
-
-    this.lastAlertSentAt.set(dedupeKey, now);
+    this.lastAlertSentAt.set(userId, now);
 
     try {
-      await this.botService.sendMessage(item.userId, text, extra);
+      await this.botService.sendMessage(
+        userId,
+        [
+          'Приорбанк: покупка EUR достигла планки',
+          '',
+          `Сейчас: ${formatRate(eurBuy)} BYN`,
+          `Планка: ${formatRate(watch.threshold)} BYN`,
+        ].join('\n'),
+        Markup.inlineKeyboard([
+          Markup.button.callback(
+            'Увидел, хватит на сегодня',
+            `${RATES_SEEN_PREFIX}${RATE_WATCH_KEY}`,
+          ),
+        ]),
+      );
     } catch {
       //
     }
   }
 
-  private async ensureWatches(userId: number) {
-    const uid = BigInt(userId);
-    const existing = await this.prisma.rateWatch.findMany({
-      where: { userId: uid },
-    });
-    const have = new Set(existing.map((item) => item.key));
-
-    for (const key of RATE_WATCH_KEYS) {
-      if (have.has(key)) {
-        continue;
-      }
-      await this.prisma.rateWatch.create({
-        data: {
-          userId: uid,
-          key,
-          enabled: false,
-          threshold: null,
-        },
-      });
-    }
-
-    await this.prisma.rateWatch.updateMany({
-      where: {
-        userId: uid,
-        key: { in: ['usd_sell', 'eur_sell'] },
-        enabled: true,
-      },
-      data: { enabled: false },
-    });
-
-    return this.prisma.rateWatch.findMany({
-      where: { userId: uid },
-      orderBy: { key: 'asc' },
+  private ensureWatch(userId: number) {
+    const key = { userId: BigInt(userId), key: RATE_WATCH_KEY };
+    return this.prisma.rateWatch.upsert({
+      where: { userId_key: key },
+      create: key,
+      update: {},
     });
   }
 
-  private async getCardRates(force = false): Promise<CardRates | null> {
-    const state = await this.getRateState(force);
-    return state?.current ?? null;
+  private async getEurBuy(force = false): Promise<number | null> {
+    if (!force && this.eurBuy != null && Date.now() - this.eurAt < EUR_TTL_MS) {
+      return this.eurBuy;
+    }
+    const fresh = await fetchPriorbankEurBuy();
+    if (fresh != null) {
+      this.eurBuy = fresh;
+      this.eurAt = Date.now();
+      await this.remember('eurBuy', 'prevEurBuy', fresh);
+    }
+    return this.eurBuy;
   }
 
-  private async getRateState(force = false): Promise<RateState | null> {
-    if (
-      !force &&
-      this.cachedRates &&
-      Date.now() - this.cachedAt < 60_000
-    ) {
-      return {
-        current: this.cachedRates,
-        previous: this.cachedPrevious,
-        changed: false,
-      };
+  private async getVisa(): Promise<VisaUsdEur | null> {
+    const now = Date.now();
+    const ttl = now - this.visaAt < VISA_TTL_MS ? VISA_TTL_MS : VISA_RETRY_MS;
+    if (this.visa && now - this.visaCheckedAt < ttl) {
+      return this.visa;
     }
-
-    const rates = await fetchPriorbankCardRates();
-    if (!rates) {
-      if (!this.cachedRates) {
-        return null;
-      }
-      return {
-        current: this.cachedRates,
-        previous: this.cachedPrevious,
-        changed: false,
-      };
+    const fresh = await fetchVisaUsdToEur();
+    this.visaCheckedAt = now;
+    if (fresh?.source === 'visa') {
+      this.visa = fresh;
+      this.visaAt = now;
+      await this.remember('visaRate', 'prevVisaRate', fresh.rate);
+    } else if (fresh && now - this.visaAt > VISA_KEEP_MS) {
+      // Сайт Visa не ответил: сегодняшний курс Visa точнее запасного.
+      this.visa = fresh;
     }
-
-    const state = await this.persistRateState(rates);
-    this.cachedRates = state.current;
-    this.cachedPrevious = state.previous;
-    this.cachedAt = Date.now();
-    return state;
+    return this.visa;
   }
 
-  private async persistRateState(rates: CardRates): Promise<RateState> {
-    const id = 'priorbank-card';
-    const existing = await this.prisma.cardRateSnapshot.findUnique({
-      where: { id },
-    });
-
-    const current = this.quotePairFromRow(existing, false);
-    const previousStored = this.quotePairFromRow(existing, true);
-    const changed = !existing || this.buildRatesSnapshot(current) !== this.buildRatesSnapshot(rates);
-
-    if (!existing) {
-      await this.prisma.cardRateSnapshot.create({
-        data: {
-          id,
-          ...this.flattenCurrent(rates),
-          updatedAt: new Date(),
-        },
-      });
-      return { current: rates, previous: null, changed: true };
-    }
-
-    if (!changed) {
-      return {
-        current: rates,
-        previous: previousStored,
-        changed: false,
-      };
-    }
-
-    await this.prisma.cardRateSnapshot.update({
-      where: { id },
-      data: {
-        prevUsdBuy: existing.usdBuy,
-        prevUsdSell: existing.usdSell,
-        prevEurBuy: existing.eurBuy,
-        prevEurSell: existing.eurSell,
-        prevDate: existing.date,
-        prevTime: existing.time,
-        ...this.flattenCurrent(rates),
-        updatedAt: new Date(),
-      },
-    });
-
-    return {
-      current: rates,
-      previous: current.usd || current.eur ? current : previousStored,
-      changed: true,
-    };
-  }
-
-  private flattenCurrent(rates: CardRates) {
-    const stamp = rates.usd ?? rates.eur;
-    return {
-      usdBuy: rates.usd?.buy ?? null,
-      usdSell: rates.usd?.sell ?? null,
-      eurBuy: rates.eur?.buy ?? null,
-      eurSell: rates.eur?.sell ?? null,
-      date: stamp?.date ?? null,
-      time: stamp?.time ?? null,
-    };
-  }
-
-  private quotePairFromRow(
-    row: {
-      usdBuy: number | null;
-      usdSell: number | null;
-      eurBuy: number | null;
-      eurSell: number | null;
-      date: string | null;
-      time: string | null;
-      prevUsdBuy: number | null;
-      prevUsdSell: number | null;
-      prevEurBuy: number | null;
-      prevEurSell: number | null;
-      prevDate: string | null;
-      prevTime: string | null;
-    } | null,
-    previous: boolean,
-  ): CardRates {
-    if (!row) {
-      return { usd: null, eur: null };
-    }
-
-    if (previous) {
-      return {
-        usd: this.makeQuote(row.prevUsdBuy, row.prevUsdSell, row.prevDate, row.prevTime),
-        eur: this.makeQuote(row.prevEurBuy, row.prevEurSell, row.prevDate, row.prevTime),
-      };
-    }
-
-    return {
-      usd: this.makeQuote(row.usdBuy, row.usdSell, row.date, row.time),
-      eur: this.makeQuote(row.eurBuy, row.eurSell, row.date, row.time),
-    };
-  }
-
-  private makeQuote(
-    buy: number | null,
-    sell: number | null,
-    date: string | null,
-    time: string | null,
-  ): CardQuote | null {
-    if (buy == null || sell == null) {
-      return null;
-    }
-    return {
-      buy,
-      sell,
-      date: date ?? undefined,
-      time: time ?? undefined,
-    };
-  }
-
-  private buildRatesSnapshot(rates: CardRates): string {
-    return [
-      rates.usd ? `usd:${rates.usd.buy}:${rates.usd.sell}` : 'usd:',
-      rates.eur ? `eur:${rates.eur.buy}:${rates.eur.sell}` : 'eur:',
-    ].join('|');
-  }
-
-  private buildDigestMessage(
-    rates: CardRates,
-    previous: CardRates | null,
-  ): string {
-    const lines = ['Приорбанк — курсы по карте'];
-
-    if (rates.usd) {
-      lines.push(
-        '',
-        'USD:',
-        this.formatDigestLine('Покупка', rates.usd.buy, previous?.usd?.buy, 'buy'),
-        this.formatDigestLine('Продажа', rates.usd.sell, previous?.usd?.sell, 'sell'),
-      );
-    }
-    if (rates.eur) {
-      lines.push(
-        '',
-        'EUR:',
-        this.formatDigestLine('Покупка', rates.eur.buy, previous?.eur?.buy, 'buy'),
-        this.formatDigestLine('Продажа', rates.eur.sell, previous?.eur?.sell, 'sell'),
-      );
-    }
-
-    const stamp = rates.usd ?? rates.eur;
-    if (stamp?.date) {
-      lines.push(
-        '',
-        `Обновлено: ${stamp.date}${stamp.time ? ` ${stamp.time}` : ''}`,
-      );
-    }
-
-    return lines.join('\n');
-  }
-
-  private formatDigestLine(
-    label: string,
+  /** Сохраняет курс, а прежний переносит в «было». */
+  private async remember(
+    column: 'eurBuy' | 'visaRate',
+    previousColumn: 'prevEurBuy' | 'prevVisaRate',
     value: number,
-    previous: number | null | undefined,
-    side: 'buy' | 'sell',
-  ): string {
-    if (previous == null || previous === value) {
-      return `${label}: ${this.formatRate(value)} BYN`;
+  ) {
+    const row = await this.prisma.cardRateSnapshot.findUnique({ where: { id: SNAPSHOT_ID } });
+    const stored = row?.[column] ?? null;
+    if (stored != null && formatRate(stored) === formatRate(value)) {
+      return;
     }
-
-    const delta = value - previous;
-    const sign = delta > 0 ? '+' : '';
-    const better =
-      side === 'buy' ? delta > 0 : delta < 0;
-    const quality = better ? 'лучше' : 'хуже';
-    const arrow = delta > 0 ? '↑' : '↓';
-    return `${label}: ${this.formatRate(value)} BYN (было ${this.formatRate(previous)}, ${arrow} ${sign}${this.formatRate(delta)} ${quality})`;
+    const data = { [column]: value, [previousColumn]: stored };
+    await this.prisma.cardRateSnapshot.upsert({
+      where: { id: SNAPSHOT_ID },
+      create: { id: SNAPSHOT_ID, ...data },
+      update: data,
+    });
   }
 
-  private serializeRates(
-    rates: CardRates | null,
-    previous: CardRates | null,
-  ) {
+  private serializeWatch(watch: RateWatch, value: number | null) {
     return {
-      usd: rates?.usd
-        ? this.serializeQuote(rates.usd, previous?.usd ?? null)
-        : null,
-      eur: rates?.eur
-        ? this.serializeQuote(rates.eur, previous?.eur ?? null)
-        : null,
-    };
-  }
-
-  private serializeQuote(quote: CardQuote, previous: CardQuote | null) {
-    return {
-      buy: quote.buy,
-      sell: quote.sell,
-      date: quote.date ?? null,
-      time: quote.time ?? null,
-      previousBuy: previous?.buy ?? null,
-      previousSell: previous?.sell ?? null,
-      previousDate: previous?.date ?? null,
-      previousTime: previous?.time ?? null,
-      buyDelta:
-        previous?.buy != null ? quote.buy - previous.buy : null,
-      sellDelta:
-        previous?.sell != null ? quote.sell - previous.sell : null,
-    };
-  }
-
-  private serializeWatch(
-    watch: {
-      id: string;
-      key: string;
-      enabled: boolean;
-      threshold: number | null;
-      mutedOn: string | null;
-    },
-    rates: CardRates | null,
-  ) {
-    const key = this.isWatchKey(watch.key) ? watch.key : null;
-    const meta = key ? WATCH_META[key] : null;
-    const value =
-      key && rates ? this.readWatchValue(key, rates) : null;
-    const today = formatYmd(new Date(), TIME_ZONE);
-
-    return {
-      id: watch.id,
-      key: watch.key,
-      title: meta?.title ?? watch.key,
-      currency: meta?.currency ?? null,
-      side: meta?.side ?? null,
       enabled: watch.enabled,
       threshold: watch.threshold,
       value,
-      mutedToday: watch.mutedOn === today,
+      mutedToday: watch.mutedOn === formatYmd(new Date(), TIME_ZONE),
     };
-  }
-
-  private readWatchValue(key: RateWatchKey, rates: CardRates): number | null {
-    const meta = WATCH_META[key];
-    const quote = meta.currency === 'USD' ? rates.usd : rates.eur;
-    if (!quote) {
-      return null;
-    }
-    return meta.side === 'buy' ? quote.buy : quote.sell;
-  }
-
-  private isWatchKey(value: string): value is RateWatchKey {
-    return (RATE_WATCH_KEYS as readonly string[]).includes(value);
-  }
-
-  private isAlertKey(value: string): value is RateAlertKey {
-    return (RATE_ALERT_KEYS as readonly string[]).includes(value);
-  }
-
-  private formatRate(value: number): string {
-    return value.toFixed(4).replace(/0+$/, '').replace(/\.$/, '');
   }
 }

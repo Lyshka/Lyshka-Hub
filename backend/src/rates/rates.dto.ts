@@ -1,6 +1,5 @@
 import {
   IsBoolean,
-  IsIn,
   IsNumber,
   IsOptional,
   IsString,
@@ -8,17 +7,8 @@ import {
   ValidateIf,
 } from 'class-validator';
 
-export const RATE_WATCH_KEYS = [
-  'usd_buy',
-  'usd_sell',
-  'eur_buy',
-  'eur_sell',
-] as const;
-
-export const RATE_ALERT_KEYS = ['usd_buy', 'eur_buy'] as const;
-
-export type RateWatchKey = (typeof RATE_WATCH_KEYS)[number];
-export type RateAlertKey = (typeof RATE_ALERT_KEYS)[number];
+/** Планка одна — на покупку EUR: только она участвует в расчёте вывода. */
+export const RATE_WATCH_KEY = 'eur_buy';
 
 export class RatesInitDto {
   @IsOptional()
@@ -30,9 +20,6 @@ export class RatesWatchDto {
   @IsOptional()
   @IsString()
   initData?: string;
-
-  @IsIn(RATE_ALERT_KEYS)
-  key!: RateAlertKey;
 
   @IsOptional()
   @IsBoolean()

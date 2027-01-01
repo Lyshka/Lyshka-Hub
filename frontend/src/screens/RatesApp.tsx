@@ -3,7 +3,6 @@ import {
   api,
   type RatesCalcResult,
   type RatesOverview,
-  type RatesWatch,
 } from '../api/client';
 import { AppIconTile } from '../components/AppIcon';
 import { useFeedback } from '../components/feedback';
@@ -13,6 +12,7 @@ import {
   Badge,
   Button,
   Card,
+  IconTile,
   LoadingCards,
   Notice,
   PageHeader,
@@ -44,24 +44,27 @@ function formatMoney(value: number | null | undefined, digits = 2) {
   }).format(value);
 }
 
-/** Buy going up is good for us (we sell currency), sell going up is bad. */
-function deltaInfo(delta: number | null | undefined, side: 'buy' | 'sell') {
-  if (delta == null || !Number.isFinite(delta) || delta === 0) {
+function DeltaBadge({ rate, previous }: { rate: number; previous: number | null }) {
+  if (previous == null || formatRate(previous) === formatRate(rate)) {
     return null;
   }
-  const better = side === 'buy' ? delta > 0 : delta < 0;
-  return {
-    better,
-    up: delta > 0,
-    text: `${delta > 0 ? '+' : ''}${formatRate(delta)}`,
-    quality: better ? 'лучше' : 'хуже',
-  };
+  // Оба курса чем выше, тем больше рублей придёт на карту.
+  const up = rate > previous;
+  return (
+    <span className="mt-1.5 flex flex-wrap items-center gap-1.5">
+      <Badge tone={up ? 'success' : 'danger'}>
+        <Icon name={up ? 'arrowUp' : 'arrowDown'} size={12} strokeWidth={2.6} />
+        <span className="tabular">
+          {up ? '+' : ''}
+          {formatRate(rate - previous)}
+        </span>
+      </Badge>
+      <span className="tabular text-[11px]" style={{ color: 'var(--app-hint)' }}>
+        было {formatRate(previous)}
+      </span>
+    </span>
+  );
 }
-
-const currencyMeta = {
-  usd: { symbol: '$', name: 'Доллар США', code: 'USD', tint: '#16a34a' },
-  eur: { symbol: '€', name: 'Евро', code: 'EUR', tint: '#4f46e5' },
-} as const;
 
 const quickAmounts = ['500', '1000', '1400', '2000'];
 
@@ -73,8 +76,8 @@ export function RatesApp({ onBack }: RatesAppProps) {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [busyKey, setBusyKey] = useState<string | null>(null);
-  const [draftThresholds, setDraftThresholds] = useState<Record<string, string>>({});
+  const [watchBusy, setWatchBusy] = useState(false);
+  const [draft, setDraft] = useState<string | null>(null);
   const [amountUsd, setAmountUsd] = useState('1400');
   const [calc, setCalc] = useState<RatesCalcResult | null>(null);
   const [calcBusy, setCalcBusy] = useState(false);
@@ -84,7 +87,7 @@ export function RatesApp({ onBack }: RatesAppProps) {
     () => [
       { id: 'rates', label: 'Курсы', icon: 'chart' },
       { id: 'calc', label: 'Калькулятор', icon: 'calculator' },
-      { id: 'alerts', label: 'Планки', icon: 'target' },
+      { id: 'alerts', label: 'Планка', icon: 'target' },
     ],
     [],
   );
@@ -92,15 +95,6 @@ export function RatesApp({ onBack }: RatesAppProps) {
   const load = useCallback(async () => {
     const overview = await api.ratesOverview(initData);
     setData(overview);
-    setDraftThresholds((prev) => {
-      const next = { ...prev };
-      for (const watch of overview.watches) {
-        if (next[watch.key] === undefined) {
-          next[watch.key] = watch.threshold == null ? '' : String(watch.threshold);
-        }
-      }
-      return next;
-    });
     setError(null);
     return overview;
   }, [initData]);
@@ -136,67 +130,34 @@ export function RatesApp({ onBack }: RatesAppProps) {
     }
   }
 
-  function applyWatch(result: { rates: RatesOverview['rates']; watch: RatesWatch }) {
-    setData((prev) =>
-      prev
-        ? {
-            ...prev,
-            rates: result.rates,
-            watches: prev.watches.map((item) =>
-              item.key === result.watch.key ? result.watch : item,
-            ),
-          }
-        : prev,
-    );
-  }
-
-  async function toggleWatch(watch: RatesWatch) {
-    setBusyKey(watch.key);
+  async function updateWatch(change: { enabled?: boolean; threshold?: number | null }) {
+    setWatchBusy(true);
     try {
-      const result = await api.ratesWatch(initData, {
-        key: watch.key,
-        enabled: !watch.enabled,
-      });
-      applyWatch(result);
+      const watch = await api.ratesWatch(initData, change);
+      setData((prev) => (prev ? { ...prev, watch } : prev));
+      return true;
     } catch (err) {
       toast({ text: err instanceof Error ? err.message : 'Ошибка', tone: 'danger' });
+      return false;
     } finally {
-      setBusyKey(null);
+      setWatchBusy(false);
     }
   }
 
-  async function saveThreshold(watch: RatesWatch) {
-    const raw = (draftThresholds[watch.key] ?? '').trim().replace(',', '.');
+  async function saveThreshold(text: string) {
+    const raw = text.trim().replace(',', '.');
     const threshold = raw === '' ? null : Number(raw);
-    if (raw !== '' && (!Number.isFinite(threshold) || (threshold ?? 0) < 0)) {
+    if (threshold != null && (!Number.isFinite(threshold) || threshold <= 0)) {
       toast({ text: 'Некорректная планка', tone: 'danger' });
       return;
     }
-
-    setBusyKey(watch.key);
     haptic('medium');
-    try {
-      const result = await api.ratesWatch(initData, {
-        key: watch.key,
-        threshold,
-        enabled: threshold != null,
-      });
-      applyWatch(result);
-      setDraftThresholds((prev) => ({
-        ...prev,
-        [watch.key]: result.watch.threshold == null ? '' : String(result.watch.threshold),
-      }));
+    if (await updateWatch({ threshold, enabled: threshold != null })) {
+      setDraft(null);
       toast({
-        text:
-          result.watch.threshold == null
-            ? `Планка ${watch.currency} снята`
-            : `Планка ${watch.currency}: ${formatRate(result.watch.threshold)} BYN`,
+        text: threshold == null ? 'Планка снята' : `Планка: ${formatRate(threshold)} BYN`,
         tone: 'success',
       });
-    } catch (err) {
-      toast({ text: err instanceof Error ? err.message : 'Ошибка', tone: 'danger' });
-    } finally {
-      setBusyKey(null);
     }
   }
 
@@ -226,12 +187,20 @@ export function RatesApp({ onBack }: RatesAppProps) {
     }
   }
 
+  const visa = data?.visa ?? null;
+  const eurBuy = data?.eurBuy ?? null;
+  const watch = data?.watch ?? null;
+  const savedThreshold = watch?.threshold == null ? '' : String(watch.threshold);
+  const thresholdText = draft ?? savedThreshold;
+  const reached =
+    watch?.threshold != null && watch.value != null && watch.value >= watch.threshold;
+
   return (
     <div className="mx-auto w-full max-w-md">
       <PageHeader
         onBack={onBack}
         icon={<AppIconTile slug="rates" />}
-        eyebrow="Приорбанк · по карте"
+        eyebrow="Visa · Приорбанк"
         title="Курсы"
         right={
           <Button
@@ -255,117 +224,65 @@ export function RatesApp({ onBack }: RatesAppProps) {
 
         {loading && !data ? <LoadingCards count={2} height={190} /> : null}
 
-        {!loading && tab === 'rates' ? (
-          <div className="stagger space-y-3">
-            {(['usd', 'eur'] as const).map((currency) => {
-              const quote = data?.rates[currency];
-              const meta = currencyMeta[currency];
-              const spread = quote ? quote.sell - quote.buy : null;
-              const sides = [
+        {data && tab === 'rates' ? (
+          <Card className="animate-pop overflow-hidden" padded={false}>
+            <div
+              className="px-5 pt-5 pb-4"
+              style={{
+                background:
+                  'linear-gradient(160deg, color-mix(in srgb, var(--accent) 18%, transparent), transparent)',
+              }}
+            >
+              <p
+                className="text-[12px] font-bold tracking-wider uppercase"
+                style={{ color: 'var(--accent)' }}
+              >
+                За 1 доллар
+              </p>
+              <p className="font-display tabular mt-1 text-[2.4rem] leading-none font-semibold">
+                {formatRate(visa && eurBuy ? visa.rate * eurBuy.rate : null)}
+                <span className="ml-1.5 text-lg" style={{ color: 'var(--app-hint)' }}>
+                  BYN
+                </span>
+              </p>
+            </div>
+            <div className="px-5 pb-2">
+              {[
                 {
-                  label: 'Покупка',
-                  hint: 'банк покупает',
-                  side: 'buy' as const,
-                  value: quote?.buy,
-                  previous: quote?.previousBuy,
-                  delta: quote?.buyDelta,
+                  icon: 'swap' as const,
+                  title: 'Visa',
+                  hint: visa?.source === 'fallback' ? 'USD → EUR · запасной курс' : 'USD → EUR',
+                  quote: visa,
                 },
                 {
-                  label: 'Продажа',
-                  hint: 'банк продаёт',
-                  side: 'sell' as const,
-                  value: quote?.sell,
-                  previous: quote?.previousSell,
-                  delta: quote?.sellDelta,
+                  icon: 'chart' as const,
+                  title: 'Приорбанк',
+                  hint: 'EUR → BYN, покупка по карте',
+                  quote: eurBuy,
                 },
-              ];
-              return (
-                <Card key={currency} className="p-5">
-                  <div className="flex items-center gap-3">
-                    <span
-                      className="font-display flex h-11 w-11 items-center justify-center rounded-full text-xl font-bold text-white"
-                      style={{
-                        background: `linear-gradient(145deg, ${meta.tint}, color-mix(in srgb, ${meta.tint} 60%, #000))`,
-                        boxShadow: `0 8px 18px -8px ${meta.tint}`,
-                      }}
-                    >
-                      {meta.symbol}
-                    </span>
-                    <div className="min-w-0 flex-1">
-                      <p className="font-display text-lg leading-tight font-semibold">{meta.code}</p>
-                      <p className="text-[13px]" style={{ color: 'var(--app-hint)' }}>
-                        {meta.name}
-                      </p>
-                    </div>
-                    <Badge tone="neutral">
-                      <Icon name="clock" size={12} strokeWidth={2.4} />
-                      {quote?.date
-                        ? `${quote.date}${quote.time ? ` ${quote.time}` : ''}`
-                        : 'нет данных'}
-                    </Badge>
-                  </div>
-
-                  <div className="mt-5 grid grid-cols-2 gap-3">
-                    {sides.map((side) => {
-                      const info = deltaInfo(side.delta, side.side);
-                      return (
-                        <div
-                          key={side.label}
-                          className="rounded-[20px] p-3.5"
-                          style={{ background: 'var(--fill-soft)' }}
-                        >
-                          <p
-                            className="text-[11px] font-bold tracking-wider uppercase"
-                            style={{ color: 'var(--app-hint)' }}
-                          >
-                            {side.label}
-                          </p>
-                          <p className="font-display tabular mt-1.5 text-[1.7rem] leading-none font-semibold">
-                            {formatRate(side.value)}
-                          </p>
-                          {info ? (
-                            <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
-                              <Badge tone={info.better ? 'success' : 'danger'}>
-                                <Icon
-                                  name={info.up ? 'arrowUp' : 'arrowDown'}
-                                  size={12}
-                                  strokeWidth={2.6}
-                                />
-                                <span className="tabular">{info.text}</span>
-                              </Badge>
-                              <span
-                                className="text-[11px] font-semibold"
-                                style={{
-                                  color: info.better ? 'var(--app-success)' : 'var(--app-danger)',
-                                }}
-                              >
-                                {info.quality}
-                              </span>
-                            </div>
-                          ) : (
-                            <p className="mt-2.5 text-[11px]" style={{ color: 'var(--app-hint)' }}>
-                              {side.hint}
-                            </p>
-                          )}
-                          {info && side.previous != null ? (
-                            <p className="tabular mt-1 text-[11px]" style={{ color: 'var(--app-hint)' }}>
-                              было {formatRate(side.previous)}
-                            </p>
-                          ) : null}
-                        </div>
-                      );
-                    })}
-                  </div>
-
-                  {spread != null && Number.isFinite(spread) ? (
-                    <p className="tabular mt-3 px-1 text-xs" style={{ color: 'var(--app-hint)' }}>
-                      Спред: {formatRate(spread)} BYN
+              ].map((row) => (
+                <div
+                  key={row.title}
+                  className="flex items-center gap-3 py-3.5"
+                  style={{ borderTop: '1px solid var(--app-border)' }}
+                >
+                  <IconTile icon={row.icon} />
+                  <div className="min-w-0 flex-1">
+                    <p className="text-[15px] font-semibold">{row.title}</p>
+                    <p className="text-[12.5px]" style={{ color: 'var(--app-hint)' }}>
+                      {row.hint}
                     </p>
-                  ) : null}
-                </Card>
-              );
-            })}
-          </div>
+                    {row.quote ? (
+                      <DeltaBadge rate={row.quote.rate} previous={row.quote.previous} />
+                    ) : null}
+                  </div>
+                  <span className="font-display tabular text-[1.35rem] font-semibold">
+                    {formatRate(row.quote?.rate)}
+                  </span>
+                </div>
+              ))}
+            </div>
+          </Card>
         ) : null}
 
         {!loading && tab === 'calc' ? (
@@ -462,7 +379,7 @@ export function RatesApp({ onBack }: RatesAppProps) {
                     {
                       icon: 'chart' as const,
                       label: 'Приорбанк, покупка EUR',
-                      value: formatRate(calc.priorbank.eurBuy),
+                      value: formatRate(calc.eurBuy),
                     },
                   ].map((row) => (
                     <div
@@ -485,97 +402,70 @@ export function RatesApp({ onBack }: RatesAppProps) {
           </div>
         ) : null}
 
-        {!loading && tab === 'alerts' ? (
+        {watch && tab === 'alerts' ? (
           <div className="space-y-3">
             <Notice>
-              Включи валюту и задай планку на покупку. Когда покупка станет равна или выше — бот
-              начнёт писать каждую минуту.
+              Когда Приорбанк начнёт покупать евро по твоей планке или выше, бот будет писать каждую
+              минуту, пока не нажмёшь «Увидел».
             </Notice>
-            <div className="stagger space-y-3">
-              {(data?.watches ?? [])
-                .filter((watch) => watch.side === 'buy')
-                .map((watch) => {
-                  const meta = watch.currency === 'EUR' ? currencyMeta.eur : currencyMeta.usd;
-                  const reached =
-                    watch.threshold != null && watch.value != null && watch.value >= watch.threshold;
-                  const gap =
-                    watch.threshold != null && watch.value != null
-                      ? watch.threshold - watch.value
-                      : null;
-                  const draft = draftThresholds[watch.key] ?? '';
-                  const saved = watch.threshold == null ? '' : String(watch.threshold);
-                  return (
-                    <Card key={watch.key} className="p-5">
-                      <div className="flex items-center gap-3">
-                        <span
-                          className="font-display flex h-10 w-10 items-center justify-center rounded-full text-lg font-bold text-white"
-                          style={{ background: meta.tint }}
-                        >
-                          {meta.symbol}
-                        </span>
-                        <div className="min-w-0 flex-1">
-                          <p className="font-display text-[1.05rem] font-semibold">
-                            {watch.currency} · покупка
-                          </p>
-                          <p className="tabular text-[13px]" style={{ color: 'var(--app-hint)' }}>
-                            Сейчас {formatRate(watch.value)} BYN
-                          </p>
-                        </div>
-                        <Switch
-                          checked={watch.enabled}
-                          disabled={busyKey === watch.key}
-                          onChange={() => void toggleWatch(watch)}
-                          label={`Уведомления ${watch.currency}`}
-                        />
-                      </div>
+            <Card className="p-5">
+              <div className="flex items-center gap-3">
+                <IconTile icon="target" />
+                <div className="min-w-0 flex-1">
+                  <p className="font-display text-[1.05rem] font-semibold">Покупка EUR</p>
+                  <p className="tabular text-[13px]" style={{ color: 'var(--app-hint)' }}>
+                    Сейчас {formatRate(watch.value)} BYN
+                  </p>
+                </div>
+                <Switch
+                  checked={watch.enabled}
+                  disabled={watchBusy}
+                  onChange={(enabled) => void updateWatch({ enabled })}
+                  label="Уведомления о планке"
+                />
+              </div>
 
-                      {watch.enabled ? (
-                        <div className="mt-3 flex flex-wrap gap-1.5">
-                          {reached ? (
-                            <Badge tone="success">
-                              <Icon name="check" size={12} strokeWidth={2.6} />
-                              планка достигнута
-                            </Badge>
-                          ) : gap != null ? (
-                            <Badge>
-                              <span className="tabular">до планки {formatRate(gap)}</span>
-                            </Badge>
-                          ) : (
-                            <Badge tone="warning">планка не задана</Badge>
-                          )}
-                          {watch.mutedToday ? <Badge tone="neutral">пауза до завтра</Badge> : null}
-                        </div>
-                      ) : null}
+              {watch.enabled ? (
+                <div className="mt-3 flex flex-wrap gap-1.5">
+                  {reached ? (
+                    <Badge tone="success">
+                      <Icon name="check" size={12} strokeWidth={2.6} />
+                      планка достигнута
+                    </Badge>
+                  ) : watch.threshold == null ? (
+                    <Badge tone="warning">планка не задана</Badge>
+                  ) : watch.value != null ? (
+                    <Badge>
+                      <span className="tabular">
+                        до планки {formatRate(watch.threshold - watch.value)}
+                      </span>
+                    </Badge>
+                  ) : null}
+                  {watch.mutedToday ? <Badge tone="neutral">пауза до завтра</Badge> : null}
+                </div>
+              ) : null}
 
-                      <div className="mt-4 flex items-end gap-2">
-                        <TextField
-                          className="min-w-0 flex-1"
-                          label="Планка покупки"
-                          value={draft}
-                          onChange={(event) =>
-                            setDraftThresholds((prev) => ({
-                              ...prev,
-                              [watch.key]: event.target.value,
-                            }))
-                          }
-                          inputMode="decimal"
-                          placeholder="например 3.4"
-                          suffix="BYN"
-                        />
-                        <Button
-                          className="h-12"
-                          disabled={draft.trim() === saved}
-                          loading={busyKey === watch.key}
-                          haptic={false}
-                          onClick={() => void saveThreshold(watch)}
-                        >
-                          Сохранить
-                        </Button>
-                      </div>
-                    </Card>
-                  );
-                })}
-            </div>
+              <div className="mt-4 flex items-end gap-2">
+                <TextField
+                  className="min-w-0 flex-1"
+                  label="Планка"
+                  value={thresholdText}
+                  onChange={(event) => setDraft(event.target.value)}
+                  inputMode="decimal"
+                  placeholder="например 3.4"
+                  suffix="BYN"
+                />
+                <Button
+                  className="h-12"
+                  disabled={thresholdText.trim() === savedThreshold}
+                  loading={watchBusy}
+                  haptic={false}
+                  onClick={() => void saveThreshold(thresholdText)}
+                >
+                  Сохранить
+                </Button>
+              </div>
+            </Card>
           </div>
         ) : null}
       </Shell>

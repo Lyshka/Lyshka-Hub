@@ -1,17 +1,13 @@
 const PRIORBANK_RATES_URL =
   'https://www.priorbank.by/offers/services/currency-branch?p_p_id=ExchangeRates_INSTANCE_Cz33CKs1AIC4&p_p_lifecycle=2&p_p_state=normal&p_p_mode=view&p_p_resource_id=ajaxMainPageRatesConverterGetRates&p_p_cacheability=cacheLevelPage';
 
-const USD = 840;
 const EUR = 978;
 const BYN = 933;
 
 type PriorRate = {
-  validFromDate?: string;
-  validFromTime?: string;
   baseCurrency: number;
   ratedCurrency: number;
   quantityFrom?: number;
-  sellRate: number;
   buyRate: number;
 };
 
@@ -19,22 +15,7 @@ type PriorBundle = {
   simpleCurrencyList?: PriorRate[];
 };
 
-export type CardQuote = {
-  buy: number;
-  sell: number;
-  date?: string;
-  time?: string;
-};
-
-export type CardRates = {
-  usd: CardQuote | null;
-  eur: CardQuote | null;
-};
-
-function pickQuote(
-  raw: string | undefined,
-  baseCurrency: number,
-): CardQuote | null {
+function pickEurBuy(raw: string | undefined): number | null {
   if (!raw) {
     return null;
   }
@@ -47,7 +28,7 @@ function pickQuote(
   }
 
   const matches = (bundle.simpleCurrencyList ?? []).filter(
-    (item) => item.baseCurrency === baseCurrency && item.ratedCurrency === BYN,
+    (item) => item.baseCurrency === EUR && item.ratedCurrency === BYN,
   );
   if (matches.length === 0) {
     return null;
@@ -56,15 +37,11 @@ function pickQuote(
   const preferred =
     matches.find((item) => (item.quantityFrom ?? 0) === 0) ?? matches[0];
 
-  return {
-    buy: preferred.buyRate,
-    sell: preferred.sellRate,
-    date: preferred.validFromDate,
-    time: preferred.validFromTime,
-  };
+  return preferred.buyRate > 0 ? preferred.buyRate : null;
 }
 
-export async function fetchPriorbankCardRates(): Promise<CardRates | null> {
+/** Курс, по которому банк покупает EUR при операциях по карте. */
+export async function fetchPriorbankEurBuy(): Promise<number | null> {
   try {
     const response = await fetch(PRIORBANK_RATES_URL, {
       method: 'GET',
@@ -82,10 +59,7 @@ export async function fetchPriorbankCardRates(): Promise<CardRates | null> {
     }
 
     const data = (await response.json()) as Record<string, string>;
-    return {
-      usd: pickQuote(data.resultCard, USD),
-      eur: pickQuote(data.resultCard, EUR),
-    };
+    return pickEurBuy(data.resultCard);
   } catch {
     return null;
   }
